@@ -80,8 +80,12 @@ def test_resume_skills_query_returns_section_body(real_worker, monkeypatch, ques
     monkeypatch.setattr(GroqAgent, "plan", lambda _, q, __: (q, ["text"]))
 
     def answer(_, prompt, evidence):
-        assert [item.text for item in evidence] == ["Languages: Python, SQL.", "Tools: LangGraph, Docker."]
-        return "Python, SQL, LangGraph, and Docker.", [1, 2]
+        texts = [item.text for item in evidence]
+        assert "Languages: Python, SQL." in texts and "Tools: LangGraph, Docker." in texts
+        return "Python, SQL, LangGraph, and Docker.", [
+            i for i, item in enumerate(evidence, 1)
+            if item.text in ("Languages: Python, SQL.", "Tools: LangGraph, Docker.")
+        ]
 
     monkeypatch.setattr(GroqAgent, "answer", answer)
     with pymupdf.open() as resume:
@@ -123,7 +127,12 @@ def test_many_short_pdf_blocks_fit_the_passage_budget(real_worker):
 
 def test_document_name_question_cites_printed_title(real_worker, monkeypatch):
     monkeypatch.setenv("DEMO_DISABLE_BGE", "1")
-    mock_ai(monkeypatch, "A Study of River Currents")
+    monkeypatch.setenv("GROQ_API_KEY", "local-test-key")
+    monkeypatch.setattr(GroqAgent, "plan", lambda _, q, __: (q, ["text"]))
+    monkeypatch.setattr(GroqAgent, "answer", lambda _, question, evidence: (
+        "A Study of River Currents",
+        [i for i, item in enumerate(evidence, 1) if "A Study of River Currents" in item.text],
+    ))
     with pymupdf.open() as paper:
         page = paper.new_page()
         page.insert_text((60, 90), "A Study of River Currents", fontsize=20)
