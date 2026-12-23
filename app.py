@@ -58,7 +58,7 @@ def reset(message=None):
     state.clear()
     state.update(session_id=uuid4().hex, deadline=monotonic() + SESSION_SECONDS,
                  document=None, history=[], source=None, upload_key=None, upload_error=None,
-                 notice=message, index=None)
+                 notice=message, index=None, in_flight=False)
 
 
 def current(session_id):
@@ -86,14 +86,15 @@ def session_clock():
 
 def ask(question):
     question = question.strip()
-    if not question or not state.document:
+    if not question or not state.document or state.get("in_flight"):
         return
     session_id = state.session_id
     enforce_deadline()
     capacity, budget = runtime()
-    if not capacity.acquire(blocking=False):
-        state.history = (state.history + [(question, [], [], 0, None, None, None)])[-10:]
+    if not capacity.acquire(timeout=2.0):
+        state.notice = "Server is busy. Please try again in a moment."
         return
+    state.in_flight = True
     try:
         started = perf_counter()
         with tracing_context(enabled=False):
@@ -106,6 +107,7 @@ def ask(question):
             result = build_graph().invoke(inputs, config={"recursion_limit": 8})
         elapsed = round((perf_counter() - started) * 1000, 1)
     finally:
+        state.in_flight = False
         capacity.release()
     if current(session_id):
         turn = (question, result["evidence"], result["trace"], elapsed,
@@ -148,12 +150,20 @@ with st.container(border=True, key="upload_panel"):
     if paused:
         st.warning("New uploads are paused.")
     if uploaded is None and state.upload_key is not None and not paused:
+        state.pop(f"visual-page-{state.session_id}", None)
         state.update(document=None, index=None, history=[], source=None, upload_key=None, upload_error=None)
     if uploaded is not None and not paused:
         data = uploaded.getvalue()
         upload_key = (uploaded.name, hashlib.sha256(data).digest())
         if upload_key != state.upload_key:
+            state.pop(f"visual-page-{state.session_id}", None)
             state.update(document=None, index=None, history=[], source=None, upload_key=None, upload_error=None)
+            encoder = None
+            if os.environ.get("DEMO_DISABLE_BGE") != "1":
+                try:
+                    encoder = shared_encoder()
+                except Exception:
+                    encoder = None
             capacity = upload_capacity()
             if capacity.acquire(blocking=False):
                 try:
@@ -167,7 +177,6 @@ with st.container(border=True, key="upload_panel"):
                     if document:
                         with st.spinner("Indexing document…"):
                             try:
-                                encoder = None if os.environ.get("DEMO_DISABLE_BGE") == "1" else shared_encoder()
                                 index = HybridIndex.build(document.evidence, tokens, encoder)
                             except Exception:
                                 # A model download or local inference failure keeps BM25 available.

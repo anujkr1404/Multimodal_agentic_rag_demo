@@ -68,7 +68,12 @@ def test_rejects_page_overflow_and_blank_scans(real_worker):
         parse_pdf(make_pdf(""))
 
 
-@pytest.mark.parametrize("question", ["name all skill in this", "list all skills in this"])
+@pytest.mark.parametrize("question", [
+    "name all skill in this",
+    "list all skills in this",
+    "name of all skill from this",
+    "list all skills from this",
+])
 def test_resume_skills_query_returns_section_body(real_worker, monkeypatch, question):
     monkeypatch.setenv("DEMO_DISABLE_BGE", "1")
     monkeypatch.setenv("GROQ_API_KEY", "local-test-key")

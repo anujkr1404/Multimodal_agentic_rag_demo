@@ -85,3 +85,20 @@ def test_multimodal_request_sends_qwen_text_and_image(monkeypatch):
     monkeypatch.setattr(groq_agent, "urlopen", respond)
     agent = GroqAgent("local-test-key", RequestBudget())
     assert agent.answer("What color is the bar?", [Evidence(3, "Image", "PDF page 3")], image) == ("Green.", [1])
+
+
+def test_semantic_search_runs_even_when_keyword_set_is_empty():
+    class Encoder:
+        def documents(self, passages):
+            return np.asarray([[0.9, 0.0], [0.1, 0.9]])
+
+        def query(self, text):
+            return np.asarray([1.0, 0.0])
+
+    passages = (Evidence(1, "Chart", "Figure 1: Monthly output"), Evidence(2, "Chart", "Figure 2: Costs"))
+    encoder = Encoder()
+    index = HybridIndex.build(passages, tokens, encoder)
+    keyword, semantic, hybrid = index.search(set(), "Compare the chart and table", [0, 1], encoder, 1)
+    assert keyword == []
+    assert semantic == [0]
+    assert hybrid == [0]

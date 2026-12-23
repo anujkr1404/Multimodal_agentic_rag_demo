@@ -17,7 +17,7 @@ flowchart LR
     Keyword --> Fusion[Reciprocal rank fusion]
     Semantic --> Fusion
     Fusion --> Evidence[Cited excerpts and source preview]
-    Graph -. optional plan .-> Groq[Groq GPT-OSS 20B]
+    Graph -. optional plan .-> Groq[Groq Qwen 3.8 27B]
     Evidence -. optional synthesis .-> Groq
 ```
 

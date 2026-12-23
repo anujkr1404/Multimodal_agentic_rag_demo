@@ -18,17 +18,22 @@ from chunking import chunk_text
 MAX_PAGES = 20
 MAX_ITEMS = 160
 MAX_OUTPUT = 6_000_000
-SKILLS_HEADING = re.compile(r"(?i)^(?:(?:technical|core|professional|relevant|key) +)?skills\s*:?$")
+SKILLS_HEADING = re.compile(
+    r"(?i)^(?:(?:technical|core|professional|relevant|key) +)?(?:skills|competencies|tech +stack)(?:\s*(?:&|and)\s*\w+)?\s*:?$"
+)
+INLINE_SKILLS_HEADING = re.compile(
+    r"(?i)^(?:(?:technical|core|professional|relevant|key) +)?(?:skills|competencies|tech +stack)(?:\s*(?:&|and)\s*\w+)?\s*:\s*(.+)$"
+)
 SECTION_HEADING = re.compile(
     r"(?i)^(?:(?:work|professional|relevant) +)?(?:experience|education|projects|certifications|"
-    r"summary|awards?(?:\s*&\s*activities)?|activities|interests|languages|publications)\s*:?$"
+    r"summary|profile|objective|awards?(?:\s*&\s*activities)?|activities|interests|languages|publications)\s*:?$"
 )
 CHART_CAPTION = re.compile(r"(?i)^(figure|fig\.|chart|graph)\s+\w+")
 
 
 def confine():
     if sys.platform == "linux":
-        resource.setrlimit(resource.RLIMIT_AS, (512 * 1024**2,) * 2)
+        resource.setrlimit(resource.RLIMIT_AS, (1024 * 1024**2,) * 2)
     resource.setrlimit(resource.RLIMIT_CPU, (5, 6))
     resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_OUTPUT,) * 2)
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
@@ -58,9 +63,10 @@ def linux_filter():
         raise RuntimeError("Sandbox unavailable")
     try:
         allowed = (
-            "read write readv writev close fstat newfstatat lseek mmap munmap mremap mprotect "
-            "brk madvise futex futex_time64 clock_gettime clock_gettime64 getpid gettid "
-            "getrandom rt_sigaction rt_sigprocmask rt_sigreturn sigaltstack exit exit_group"
+            "read write readv writev close fstat newfstatat statx lseek fcntl "
+            "mmap munmap mremap mprotect brk madvise futex futex_time64 "
+            "clock_gettime clock_gettime64 getpid gettid getuid geteuid getrandom "
+            "prlimit64 rseq rt_sigaction rt_sigprocmask rt_sigreturn sigaltstack exit exit_group"
         ).split()
         for name in allowed:
             number = lib.seccomp_syscall_resolve_name(name.encode())
@@ -77,9 +83,9 @@ def passages(lines):
         yield from chunk_text(line)
 
 
-def page_text(blocks):
+def page_text(blocks, initial_section=None):
     """Keep section labels with their content, including separately positioned body blocks."""
-    section = None
+    section = initial_section
     body = []
     for block in blocks:
         if block[6] != 0:
@@ -95,7 +101,13 @@ def page_text(blocks):
             line = raw.strip()
             if not line:
                 continue
-            if SKILLS_HEADING.fullmatch(line) or SECTION_HEADING.fullmatch(line):
+            if inline_skills := INLINE_SKILLS_HEADING.fullmatch(line):
+                for chunk in passages([" ".join(body)]):
+                    yield section, "Text", chunk
+                body.clear()
+                section = "Skills"
+                body.append(inline_skills.group(1))
+            elif SKILLS_HEADING.fullmatch(line) or SECTION_HEADING.fullmatch(line):
                 for chunk in passages([" ".join(body)]):
                     yield section, "Text", chunk
                 body.clear()
@@ -138,6 +150,7 @@ def first_page_title(page):
 def parse(pymupdf, raw):
     items = []
     previews = []
+    section = None
     with pymupdf.open(stream=raw, filetype="pdf") as pdf:
         if not pdf.is_pdf or pdf.needs_pass or not 1 <= len(pdf) <= MAX_PAGES:
             return {"error": "Use an unlocked PDF with 1–20 pages."}
@@ -145,10 +158,10 @@ def parse(pymupdf, raw):
             if number == 1 and (title := first_page_title(page)):
                 items.append({"page": 1, "kind": "Text", "text": title, "section": "Document title"})
             words = page.get_text("blocks", sort=True)
-            for section, kind, chunk in page_text(words):
+            for section, kind, chunk in page_text(words, section):
                 items.append({"page": number, "kind": kind, "text": chunk, "section": section})
             for table in page.find_tables().tables[:4]:
-                headers = table.header.names
+                headers = table.header.names if table.header else []
                 for row in table.extract()[:25]:
                     fields = [
                         f"{header}: {value}" if header and header != value else str(value)
@@ -196,7 +209,7 @@ def main():
         # Table extraction may emit diagnostics. Keep stdout reserved for the result.
         with redirect_stdout(sys.stderr):
             result = parse(pymupdf, raw)
-    except (RuntimeError, ValueError, OverflowError, TypeError, IndexError, MemoryError):
+    except (RuntimeError, ValueError, OverflowError, TypeError, IndexError, AttributeError, MemoryError):
         result = {"error": "This PDF could not be processed within the worker limits."}
     print(json.dumps(result, ensure_ascii=True, separators=(",", ":")))
 

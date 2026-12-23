@@ -2,7 +2,7 @@
 
 import pytest
 
-from retrieval import SAMPLES, build_graph, load_upload
+from retrieval import SAMPLES, Document, Evidence, build_graph, load_upload
 
 HARBOR = "harbor-energy"
 ORCHARD = "orchard-water"
@@ -75,3 +75,73 @@ def test_text_chunks_use_800_characters_and_200_overlap():
     assert [len(chunk) for chunk in chunks] == [800, 800, 400]
     assert chunks[0][-200:] == chunks[1][:200]
     assert chunks[1][-200:] == chunks[2][:200]
+
+
+@pytest.mark.parametrize("query", ["name of all skill from this", "list all skills from this"])
+def test_resume_skills_phrasings_route_to_skills_lookup(graph, query):
+    resume = Document(
+        "resume.pdf",
+        (
+            Evidence(1, "Text", "Alex Rivera", "Document title"),
+            Evidence(1, "Text", "Python, SQL, Docker", "Skills"),
+            Evidence(1, "Text", "Built data pipelines.", "Experience"),
+        ),
+        1,
+    )
+    result = graph.invoke({"query": query, "document": resume})
+    assert result["trace"][0]["tool"] == "Skills section lookup"
+    assert [item.text for item in result["evidence"]] == ["Python, SQL, Docker"]
+
+
+@pytest.mark.parametrize("section,expected", [("Document title", "Alex Rivera"), (None, "Alex Rivera | alex@example.com")])
+def test_candidate_name_query_uses_title_or_first_page_fallback(graph, section, expected):
+    resume = Document(
+        "resume.pdf",
+        (
+            Evidence(1, "Text", expected, section),
+            Evidence(1, "Text", "Python, SQL", "Skills"),
+        ),
+        1,
+    )
+    result = graph.invoke({"query": "name of the candidate", "document": resume})
+    assert result["trace"][0]["tool"] == "Document title lookup"
+    assert [item.text for item in result["evidence"]] == [expected]
+
+
+def test_inline_skills_heading_extracted():
+    from pdf_worker import page_text
+
+    blocks = [(0, 0, 100, 20, "Skills: Python, SQL, Docker", 0, 0)]
+    assert list(page_text(blocks)) == [("Skills", "Text", "Python, SQL, Docker")]
+
+
+def test_disable_personal_pdf_uploads_keeps_samples_working(monkeypatch):
+    monkeypatch.setenv("DEMO_DISABLE_PDF_UPLOADS", "1")
+    sample = SAMPLES / f"{HARBOR}.pdf"
+    assert load_upload(sample.name, sample.read_bytes()).sample == HARBOR
+    with pytest.raises(ValueError, match="temporarily disabled"):
+        load_upload("personal.pdf", b"%PDF-1.4 custom")
+
+
+def test_many_short_lines_in_txt_fit_chunk_budget():
+    text = "\n".join(f"Line {i}" for i in range(200))
+    document = load_upload("many_lines.txt", text.encode())
+    assert 1 <= len(document.evidence) <= 10
+
+
+def test_empty_evidence_short_circuits_without_llm_answer_call(graph):
+    class GuardAgent:
+        def plan(self, question, has_structured):
+            return question, ["text"]
+
+        def answer(self, *args, **kwargs):
+            pytest.fail("answer() should not be called when retrieval found no evidence and no image")
+
+    sample = SAMPLES / f"{HARBOR}.pdf"
+    result = graph.invoke({
+        "query": "Who owns the harbor's offshore wind turbines?",
+        "document": load_upload(sample.name, sample.read_bytes()),
+        "agent": GuardAgent(),
+    })
+    assert result["answer"] == "I couldn’t find enough evidence in this document to answer that."
+    assert result["evidence"] == []

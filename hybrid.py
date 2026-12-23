@@ -40,13 +40,15 @@ class HybridIndex:
         return cls(bm25, vectors, tuple(map(frozenset, words)))
 
     def search(self, query, query_text, eligible, encoder, minimum):
-        if not query:
+        if not query and not (query_text and query_text.strip()):
             return [], [], []
-        keyword_scores = self.keyword.get_scores(sorted(query))
-        keyword = sorted(
-            (i for i in eligible if len(query & self.terms[i]) >= minimum),
-            key=lambda i: (-keyword_scores[i], i),
-        )[:RANK_WINDOW]
+        keyword = []
+        if query:
+            keyword_scores = self.keyword.get_scores(sorted(query))
+            keyword = sorted(
+                (i for i in eligible if len(query & self.terms[i]) >= minimum),
+                key=lambda i: (-keyword_scores[i], i),
+            )[:RANK_WINDOW]
         semantic = []
         if self.vectors is not None and encoder is not None and eligible:
             try:

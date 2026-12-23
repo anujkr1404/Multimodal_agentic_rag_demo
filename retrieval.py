@@ -3,6 +3,7 @@
 import base64
 from dataclasses import dataclass
 import json
+import os
 from pathlib import Path
 import re
 from time import perf_counter
@@ -10,6 +11,7 @@ from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
 from chunking import chunk_text
+from groq_agent import INSUFFICIENT_EVIDENCE
 from pdf_ingest import parse_pdf
 
 SAMPLES = Path(__file__).resolve().parent / "samples"
@@ -23,7 +25,7 @@ STOP = set(
 )
 STRUCTURED = {"chart", "graph", "table", "row", "trend", "compare", "peak"}
 VISUAL = {"chart", "graph", "figure", "image", "diagram", "plot", "picture", "illustration"}
-PAGE_REFERENCE = re.compile(r"\b(?:on|in|from|at|look at)\s+page\s+(\d{1,3})\b", re.IGNORECASE)
+PAGE_REFERENCE = re.compile(r"\bpage\s+(\d{1,3})\b", re.IGNORECASE)
 FIGURE_REFERENCE = re.compile(r"\b(?:figure|fig\.|chart|diagram)\s+(\d+)\b", re.IGNORECASE)
 
 
@@ -69,6 +71,8 @@ def load_upload(name: str, data: bytes) -> Document:
                     pdf.name, tuple(Evidence(**item) for item in manifest["evidence"]),
                     manifest["pages"], pdf.stem, title=manifest.get("title"),
                 )
+        if os.environ.get("DEMO_DISABLE_PDF_UPLOADS") == "1":
+            raise ValueError("Personal PDF uploads are temporarily disabled. Try the sample PDF or a .txt file.")
         payload = parse_pdf(data)
         return Document(
             name[:100], tuple(Evidence(**item) for item in payload["evidence"]),
@@ -82,29 +86,41 @@ def load_upload(name: str, data: bytes) -> Document:
         raise ValueError("Save the text file as UTF-8 and try again.") from error
     if len(text) > MAX_CHARACTERS or any(ord(c) < 32 and c not in "\n\r\t" for c in text):
         raise ValueError("Use plain text with at most 100,000 characters.")
-    chunks = [chunk for line in text.splitlines() for chunk in chunk_text(line)]
+    chunks = list(chunk_text(text))
     if not chunks or len(chunks) > MAX_CHUNKS:
         raise ValueError("Use a text file with 1–160 nonempty passages.")
     return Document(name[:100], tuple(Evidence(i, "Text", item) for i, item in enumerate(chunks, 1)), 0)
 
 
 def tokens(text: str) -> set[str]:
-    return set(re.findall(r"[^\W_]+", text.casefold())) - STOP
+    words = set(re.findall(r"[^\W_]+", text.casefold())) - STOP
+    return {
+        w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith(("ss", "us", "is")) else w
+        for w in words
+    }
 
 
 def is_skills_overview(question: str) -> bool:
     terms = tokens(question)
     return bool(terms & {"skill", "skills"}) and terms <= {
-        "skill", "skills", "technical", "candidate", "listed", "name", "identify",
-        "enumerate", "mentioned", "present", "resume", "cv", "doc", "pdf",
+        "skill", "skills", "technical", "core", "key", "relevant", "professional",
+        "candidate", "applicant", "person", "his", "her", "their", "my",
+        "listed", "name", "identify", "enumerate", "mentioned", "present",
+        "extract", "find", "get", "section", "only", "resume", "cv", "doc", "pdf",
     }
 
 
 def is_title_question(question: str) -> bool:
     terms = tokens(question)
+    if terms & {"candidate", "applicant", "author"} and terms <= {
+        "name", "candidate", "applicant", "author", "person", "resume", "cv", "paper", "article",
+        "doc", "pdf", "file", "full", "actual", "exact",
+    }:
+        return True
     return bool(terms & {"name", "title", "called"}) and terms <= {
         "name", "title", "called", "file", "pdf", "doc", "paper", "article", "actual",
-        "exact", "full", "uploaded", "named",
+        "exact", "full", "uploaded", "named", "candidate", "applicant", "author", "person",
+        "resume", "cv",
     }
 
 
@@ -179,6 +195,8 @@ def route(state: Run) -> dict:
             title = next((item for item in document.evidence if item.section == "Document title"), None)
             if title is None and document.title:
                 title = Evidence(1, "Text", document.title, "Document title")
+            if title is None:
+                title = next((item for item in document.evidence if item.page == 1 and item.kind == "Text"), None)
             evidence = [title] if title else []
             tool = "Document title lookup"
         elif skills:
@@ -244,7 +262,7 @@ def retrieve(state: Run, structured: bool) -> dict:
             if match:
                 matches.append(match)
     else:
-        matches = [item for score, item in ranked if score == ranked[0][0]][:2] if ranked else []
+        matches = [item for score, item in ranked if score == ranked[0][0]][:5] if ranked else []
     return {
         "evidence": state["evidence"] + matches,
         "trace": state["trace"] + [{
@@ -295,6 +313,8 @@ def synthesize(state: Run) -> dict:
             image = f"data:image/png;base64,{preview}"
             evidence = evidence + [Evidence(page, "Image", f"Attached PDF page {page} image.")]
             trace = trace + [{"tool": "PDF page image", "sources": [page], "ms": 0, "rankings": {}}]
+    if not greeting and not evidence and not image:
+        return {"answer": INSUFFICIENT_EVIDENCE, "evidence": [], "trace": trace}
     try:
         if greeting:
             answer, sources = state["agent"].answer(question, [], greeting=True)
