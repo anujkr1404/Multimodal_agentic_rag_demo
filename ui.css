@@ -84,12 +84,21 @@
 [data-testid="stChatMessageContent"] { min-width: 0; }
 [data-testid="stText"] { white-space: pre-wrap; overflow-wrap: anywhere; }
 [data-testid="stExpander"] details { border-color: var(--desk-line); border-radius: .7rem; }
-[data-testid="stExpander"] summary { color: var(--desk-ink); background: #f8faff; }
+[data-testid="stExpander"] summary {
+  color: var(--desk-ink);
+  background: #f8faff;
+  padding: .35rem .7rem;
+  font-size: .82rem;
+}
 [class*="st-key-cite-"] button {
   color: #2846bb;
   border-color: #d5dfff;
   background: #f0f4ff;
-  border-radius: .65rem;
+  border-radius: 999px;
+  padding: .18rem .55rem;
+  min-height: 1.7rem;
+  font-size: .78rem;
+  line-height: 1.2;
 }
 [data-testid="stCaptionContainer"] { color: var(--desk-muted); }
 

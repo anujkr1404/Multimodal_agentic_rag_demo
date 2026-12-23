@@ -235,12 +235,12 @@ with main:
                         continue
                     st.text(answer)
                     if evidence:
-                        st.markdown("**Sources**")
-                        for index, item in enumerate(evidence):
-                            label = "Page" if state.document.pages else "Passage"
-                            if st.button(f"{label} {item.page} · {item.kind}",
-                                         key=f"cite-{turn}-{index}", icon=":material/open_in_new:"):
-                                state.source = item
+                        with st.container(horizontal=True, vertical_alignment="center", gap="small"):
+                            for index, item in enumerate(evidence):
+                                label = "Page" if state.document.pages else "Passage"
+                                if st.button(f"{label} {item.page} · {item.kind}",
+                                             key=f"cite-{turn}-{index}", icon=":material/open_in_new:"):
+                                    state.source = item
                     with st.expander(f"Execution trace · {elapsed:g} ms"):
                         if rewritten:
                             st.text(f"AI search query: {rewritten}")
