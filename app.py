@@ -258,6 +258,10 @@ with main:
                                              key=f"cite-{turn}-{index}", icon=":material/open_in_new:"):
                                     state.source = item
                     with st.expander(f"Execution trace · {elapsed:g} ms"):
+                        embedder = ("Cohere (embed-english-v3.0)" if isinstance(state.get("encoder"), CohereEncoder)
+                                    else "BGE Small" if state.index and state.index.vectors is not None
+                                    else "BM25 only")
+                        st.caption(f"Embedder: {embedder}")
                         if rewritten:
                             st.text(f"AI search query: {rewritten}")
                         for step in trace:
