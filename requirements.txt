@@ -1,0 +1,7 @@
+streamlit==1.58.0
+langgraph==1.1.10
+langsmith==0.18.2
+fastembed==0.7.4
+rank-bm25==0.2.2
+PyMuPDF==1.26.5
+psutil==7.2.2

@@ -1,0 +1,41 @@
+{
+  "pages": 3,
+  "title": "Harbor Energy Review",
+  "evidence": [
+    {
+      "page": 1,
+      "kind": "Text",
+      "text": "The electrification pilot began in February to reduce diesel use at the harbor."
+    },
+    {
+      "page": 1,
+      "kind": "Text",
+      "text": "Operations review battery maintenance every Friday."
+    },
+    {
+      "page": 1,
+      "kind": "Text",
+      "text": "The South Pier substation supplies shore power to visiting ferries."
+    },
+    {
+      "page": 2,
+      "kind": "Table",
+      "text": "North Pier | Shore power: 18 MWh | 4 sessions."
+    },
+    {
+      "page": 2,
+      "kind": "Table",
+      "text": "South Pier | Shore power: 24 MWh | 6 sessions."
+    },
+    {
+      "page": 2,
+      "kind": "Table",
+      "text": "East Pier | Shore power: 12 MWh | 3 sessions."
+    },
+    {
+      "page": 3,
+      "kind": "Chart",
+      "text": "Monthly shore power: April 12 MWh, May 18 MWh, June 24 MWh. June reached the peak."
+    }
+  ]
+}
