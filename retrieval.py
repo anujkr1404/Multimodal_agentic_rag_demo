@@ -186,25 +186,29 @@ def route(state: Run) -> dict:
         return changes
     document = state["document"]
     started = perf_counter()
-    skills = (
-        [item for item in document.evidence if item.section == "Skills" and item.kind == "Text"][:8]
-        if is_skills_overview(state["query"]) else []
-    )
-    if is_title_question(state["query"]) or is_summary_question(state["query"]) or skills:
-        if is_title_question(state["query"]):
-            title = next((item for item in document.evidence if item.section == "Document title"), None)
-            if title is None and document.title:
-                title = Evidence(1, "Text", document.title, "Document title")
-            if title is None:
-                title = next((item for item in document.evidence if item.page == 1 and item.kind == "Text"), None)
-            evidence = [title] if title else []
-            tool = "Document title lookup"
-        elif skills:
-            evidence = skills
-            tool = "Skills section lookup"
-        else:
-            evidence = summary_evidence(document)
-            tool = "Document overview"
+    # Rule-based title and skills shortcuts disabled for now to test hybrid/vector retrieval.
+    # skills = (
+    #     [item for item in document.evidence if item.section == "Skills" and item.kind == "Text"][:8]
+    #     if is_skills_overview(state["query"]) else []
+    # )
+    # if is_title_question(state["query"]) or is_summary_question(state["query"]) or skills:
+    #     if is_title_question(state["query"]):
+    #         title = next((item for item in document.evidence if item.section == "Document title"), None)
+    #         if title is None and document.title:
+    #             title = Evidence(1, "Text", document.title, "Document title")
+    #         if title is None:
+    #             title = next((item for item in document.evidence if item.page == 1 and item.kind == "Text"), None)
+    #         evidence = [title] if title else []
+    #         tool = "Document title lookup"
+    #     elif skills:
+    #         evidence = skills
+    #         tool = "Skills section lookup"
+    #     else:
+    #         evidence = summary_evidence(document)
+    #         tool = "Document overview"
+    if is_summary_question(state["query"]):
+        evidence = summary_evidence(document)
+        tool = "Document overview"
         changes["evidence"] = evidence
         changes["direct_answer"] = True
         changes["trace"] = [{
