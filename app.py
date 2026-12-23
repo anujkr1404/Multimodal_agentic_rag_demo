@@ -144,6 +144,48 @@ if state.notice:
     st.toast(state.notice)
     state.notice = None
 
+def load_and_index(name, data, upload_key):
+    state.pop(f"visual-page-{state.session_id}", None)
+    state.update(document=None, index=None, encoder=None, history=[], source=None, upload_key=None, upload_error=None)
+    capacity = upload_capacity()
+    if not capacity.acquire(blocking=False):
+        st.warning("Upload capacity is full. Try again in a moment.")
+        st.button("Retry upload")
+        return
+    try:
+        session = state.session_id
+        try:
+            document = load_upload(name, data)
+            error = None
+        except ValueError as exc:
+            document, error = None, str(exc)
+        index = None
+        active_encoder = None
+        if document:
+            with st.spinner("Indexing document…"):
+                if cohere:
+                    try:
+                        active_encoder = CohereEncoder(cohere)
+                        index = HybridIndex.build(document.evidence, tokens, active_encoder)
+                    except Exception:
+                        active_encoder = None
+                        index = None
+                if index is None:
+                    try:
+                        active_encoder = None if os.environ.get("DEMO_DISABLE_BGE") == "1" else shared_encoder()
+                        index = HybridIndex.build(document.evidence, tokens, active_encoder)
+                    except Exception:
+                        # A model download or local inference failure keeps BM25 available.
+                        active_encoder = None
+                        index = HybridIndex.build(document.evidence, tokens, None)
+        if current(session):
+            state.update(document=document, index=index, encoder=active_encoder, history=[], source=None,
+                         upload_key=upload_key, upload_error=error)
+    finally:
+        capacity.release()
+    enforce_deadline()
+
+
 with st.sidebar:
     st.html('<div class="sidebar-brand"><span>AGENTIC RAG DEMO</span><small>Hybrid Document Assistant</small></div>')
     uploaded = st.file_uploader("Upload a document", type=["txt", "pdf"],
@@ -160,52 +202,14 @@ with st.sidebar:
         st.caption(f"Use non-sensitive files. Questions and relevant passages or page images are sent to {providers}.")
     if paused:
         st.warning("New uploads are paused.")
-    if uploaded is None and state.upload_key is not None and not paused:
+    if uploaded is None and state.upload_key not in (None, "sample") and not paused:
         state.pop(f"visual-page-{state.session_id}", None)
         state.update(document=None, index=None, encoder=None, history=[], source=None, upload_key=None, upload_error=None)
     if uploaded is not None and not paused:
         data = uploaded.getvalue()
         upload_key = (uploaded.name, hashlib.sha256(data).digest())
         if upload_key != state.upload_key:
-            state.pop(f"visual-page-{state.session_id}", None)
-            state.update(document=None, index=None, encoder=None, history=[], source=None, upload_key=None, upload_error=None)
-            capacity = upload_capacity()
-            if capacity.acquire(blocking=False):
-                try:
-                    session = state.session_id
-                    try:
-                        document = load_upload(uploaded.name, data)
-                        error = None
-                    except ValueError as exc:
-                        document, error = None, str(exc)
-                    index = None
-                    active_encoder = None
-                    if document:
-                        with st.spinner("Indexing document…"):
-                            if cohere:
-                                try:
-                                    active_encoder = CohereEncoder(cohere)
-                                    index = HybridIndex.build(document.evidence, tokens, active_encoder)
-                                except Exception:
-                                    active_encoder = None
-                                    index = None
-                            if index is None:
-                                try:
-                                    active_encoder = None if os.environ.get("DEMO_DISABLE_BGE") == "1" else shared_encoder()
-                                    index = HybridIndex.build(document.evidence, tokens, active_encoder)
-                                except Exception:
-                                    # A model download or local inference failure keeps BM25 available.
-                                    active_encoder = None
-                                    index = HybridIndex.build(document.evidence, tokens, None)
-                    if current(session):
-                        state.update(document=document, index=index, encoder=active_encoder, history=[], source=None,
-                                     upload_key=upload_key, upload_error=error)
-                finally:
-                    capacity.release()
-                enforce_deadline()
-            else:
-                st.warning("Upload capacity is full. Try again in a moment.")
-                st.button("Retry upload")
+            load_and_index(uploaded.name, data, upload_key)
     if state.upload_error:
         st.error(state.upload_error)
     if state.document and state.document.pages:
@@ -236,7 +240,20 @@ with main:
         if not nvidia and not key:
             st.caption("LLM API key is unavailable.")
         if not state.document:
-            st.info("Upload a PDF or TXT file in the left sidebar (or download the sample PDF) to start chatting.", icon=":material/upload_file:")
+            st.html("""
+            <div class="welcome-box">
+              <h2>Chat with your document in seconds</h2>
+              <p>Upload your own PDF or TXT in the left sidebar, or try the built-in sample right away.</p>
+              <div class="welcome-grid">
+                <div class="welcome-step"><strong>1. Upload</strong><span>PDF or UTF-8 TXT (up to 20 pages)</span></div>
+                <div class="welcome-step"><strong>2. Ask</strong><span>Text, tables, charts, or page images</span></div>
+                <div class="welcome-step"><strong>3. Verify</strong><span>Click any source chip to view the page</span></div>
+              </div>
+            </div>
+            """)
+            if st.button("Try sample PDF (Harbor Energy)", type="primary", icon=":material/play_arrow:"):
+                load_and_index(sample.name, sample.read_bytes(), "sample")
+                st.rerun()
         elif not state.history and state.document.sample != "harbor-energy":
             st.caption("Ask about the text, or mention a page to ask about a figure.")
         if state.document and state.index.vectors is None:
@@ -247,7 +264,7 @@ with main:
                 for i, prompt in enumerate(PROMPTS):
                     if st.button(prompt, key=f"prompt-{i}", width="stretch"):
                         pending = prompt
-        thread = st.container(height=500, border=False)
+        thread = st.container(height=440, border=False) if state.document else st.container()
         if question := st.chat_input("Ask anything about your document…", disabled=state.document is None,
                                      max_chars=500, key=f"chat-{state.session_id}"):
             pending = question

@@ -10,7 +10,7 @@
 
 .block-container {
   max-width: 1420px;
-  padding: 2.3rem 1.5rem 1rem;
+  padding: 3.6rem 1.5rem 1rem;
 }
 
 [data-testid="stHeader"] { background: #f4f7fc; }
@@ -72,6 +72,38 @@
   border-color: var(--desk-line);
   border-radius: 1rem;
   box-shadow: 0 3px 14px #253e6916;
+}
+.welcome-box {
+  padding: .75rem .25rem .9rem;
+}
+.welcome-box h2 {
+  margin: 0 0 .3rem;
+  font-size: 1.25rem;
+  color: var(--desk-ink);
+}
+.welcome-box p {
+  margin: 0 0 .9rem;
+  color: var(--desk-muted);
+  font-size: .92rem;
+}
+.welcome-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .65rem;
+}
+.welcome-step {
+  background: #f5f8ff;
+  border: 1px solid var(--desk-line);
+  border-radius: .75rem;
+  padding: .65rem .8rem;
+  display: flex;
+  flex-direction: column;
+  gap: .2rem;
+}
+.welcome-step strong { color: var(--desk-blue); font-size: .88rem; }
+.welcome-step span { color: var(--desk-muted); font-size: .8rem; line-height: 1.35; }
+@media (max-width: 640px) {
+  .welcome-grid { grid-template-columns: 1fr; }
 }
 [data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] {
   background: #fff;
