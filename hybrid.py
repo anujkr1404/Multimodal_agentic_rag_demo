@@ -9,7 +9,7 @@ from rank_bm25 import BM25Plus
 
 MODEL = "BAAI/bge-small-en-v1.5"
 RANK_WINDOW = 8
-MIN_SEMANTIC_SIMILARITY = 0.64
+MIN_SEMANTIC_SIMILARITY = 0.56
 
 
 class Encoder:
