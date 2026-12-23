@@ -1,77 +1,97 @@
 # AGENTIC RAG DEMO
 
-AGENTIC RAG DEMO is a hybrid document RAG demo. Upload your own text-based PDF or the [Harbor Energy sample](samples/harbor-energy.pdf), then follow the citations from the conversation to the original pages. Once a Groq Free plan key is configured, questions automatically use the model.
+AGENTIC RAG DEMO is a multimodal, hybrid document RAG app built with Streamlit and LangGraph. Load the built-in [Harbor Energy sample](samples/harbor-energy.pdf) in one click or upload your own text-based PDF/TXT in the sidebar, ask questions in a ChatGPT-style chat workspace, and click any citation chip to inspect the exact source page.
 
 ## Two-minute walkthrough
 
-1. **Why did the electrification pilot begin?** Look for the citation to the operational overview on page 1.
-2. **Compare South Pier shore power in the table with the June chart peak.** Open the table and chart citations on pages 2 and 3, then expand the execution trace.
-3. **Who owns the harbor's offshore wind turbines?** The app reports that it cannot find supporting evidence.
+1. Click **Try sample PDF (Harbor Energy)** on the welcome screen (or upload a PDF/TXT in the left sidebar).
+2. **Why did the electrification pilot begin?** Look for the citation chip to page 1.
+3. **Compare South Pier shore power in the table with the June chart peak.** Open the table and chart citations on pages 2 and 3, then expand **Execution trace**.
+4. **Who owns the harbor's offshore wind turbines?** The app states specifically what is not mentioned in the document instead of hallucinating.
 
 ```mermaid
 flowchart LR
-    Upload[PDF or UTF-8 text] --> Session[Private tab state]
-    Session --> Graph[LangGraph rule-based routing]
-    Graph --> Keyword[BM25 keyword search]
-    Graph --> Semantic[BGE Small semantic search]
+    Upload[PDF or UTF-8 text] --> Worker[Sandboxed PDF Worker]
+    Worker --> Session[Private session index]
+    Session --> Cache{Session query cache}
+    Cache -->|Hit| Answer[Instant cached answer]
+    Cache -->|Miss| Graph[LangGraph routing + multi-query plan]
+    Graph --> Keyword[BM25+ keyword search]
+    Graph --> Semantic[Cohere embed-v3 or BGE Small]
     Keyword --> Fusion[Reciprocal rank fusion]
     Semantic --> Fusion
-    Fusion --> Evidence[Cited excerpts and source preview]
-    Graph -. optional plan .-> Groq[Groq Qwen 3.8 27B]
-    Evidence -. optional synthesis .-> Groq
+    Fusion --> Rerank[Cohere rerank-v3.5 or RRF top 5]
+    Rerank --> Answer[Cited answer and page preview]
+    Graph -. optional plan .-> LLM[NVIDIA Nemotron / Groq Qwen]
+    Rerank -. grounded synthesis + optional page PNG .-> LLM
 ```
+
+## Project structure
+
+- `app.py` — Streamlit UI (ChatGPT-style sidebar, scrollable chat thread, session-scoped query cache, citation chips, and sticky source preview).
+- `ui.css` — Custom theme, right-aligned user bubbles, compact citation pills, and responsive layout.
+- `retrieval.py` — Upload validation, document chunking/metadata enrichment, LangGraph workflow (`route -> text / structured -> answer`), and visual page selection.
+- `hybrid.py` — Per-session `BM25Plus` + dense vector index (`CohereEncoder` for `embed-english-v3.0` + `rerank-v3.5`, with local `BAAI/bge-small-en-v1.5` fallback) and multi-query RRF fusion.
+- `groq_agent.py` — Bounded LLM client supporting NVIDIA NIM (`nvidia/nemotron-3.5-lightning-30b-a3b`) and Groq (`qwen/qwen3.8-27b`), rate/daily budget (`8/min`, `80/day`), and citation validation.
+- `pdf_ingest.py` / `pdf_worker.py` — Fresh resource-limited subprocess for untrusted PDFs (text, tables, chart captions, and PNG previews).
+- `chunking.py` — Shared `800`-character / `200`-overlap passage chunker.
+- `samples/` — Precomputed synthetic sample PDFs (`harbor-energy.pdf`, `orchard-water.pdf`), PNGs, and JSON manifests.
+- `tests/` — Offline unit, Streamlit `AppTest`, hybrid/API mock, and PDF worker tests.
 
 ## Run locally
 
-Use Python 3.12. Installation and the first BGE Small model download require network access. BGE runs on the app CPU through FastEmbed and shares one model instance across tabs. Document vectors stay in the owning tab. If the encoder is unavailable, the app uses BM25.
+Use Python 3.12. Installation and the first local BGE Small download require network access (unless `COHERE_API_KEY` or `DEMO_DISABLE_BGE=1` is set).
 
 ```sh
 python -m pip install -r requirements.txt
 python -m streamlit run app.py
 ```
 
-For Community Cloud, use `app.py` as the entry point and Python 3.12. Set the server environment variable `DEMO_PAUSE_UPLOADS=1` and restart the app to pause new uploads. Unset it and restart to resume.
+### Environment flags (for deployment & operations)
+- `DEMO_PAUSE_UPLOADS=1` — Pauses new uploads cleanly without code changes.
+- `DEMO_DISABLE_PDF_UPLOADS=1` — Disables personal PDF uploads while keeping `.txt` uploads and the bundled sample PDFs active.
+- `DEMO_DISABLE_BGE=1` — Skips loading the local BGE Small model (uses Cohere if configured, otherwise `BM25Plus`).
 
-### Personal PDF uploads
+### Personal PDF uploads & isolation
 
-The app accepts one unlocked, text-based PDF up to 5 MB and 20 pages. A fresh worker extracts text, detectable tables, and readable chart captions, and renders bounded PNG previews. Scanned PDFs require OCR and are outside this release.
+The app accepts one unlocked, text-based PDF up to **5 MB** and **20 pages**. A fresh worker extracts text, detectable tables (`<= 4` per page, `<= 25` rows each), and chart captions, and renders bounded PNG previews. Scanned/image-only PDFs require OCR and are rejected cleanly.
 
-The worker runs without the app's keys. It applies a macOS sandbox or a Linux seccomp allowlist before reading the PDF, allows one upload job at a time across the app, and stops after nine seconds of wall time. Linux enforces a 512 MiB address-space limit. A parent watchdog samples resident memory on both platforms and terminates the worker above 512 MiB. The temporary worker output is capped and discarded after the request. Previews are shown inline in the owner's session.
+The worker runs without app secrets and applies:
+- **Linux (`libseccomp2` from `packages.txt`):** strict syscall allowlist, `1536 MiB` address-space ceiling, `20–22s` CPU limit, `6 MB` output limit.
+- **macOS:** native `sandbox_init` profile, `20–22s` CPU limit, `6 MB` output limit.
+- **Both platforms:** single-upload semaphore (`BoundedSemaphore(1)`), `25s` wall timeout, and a `psutil` `512 MiB` resident-memory watchdog.
 
-Community Cloud installs `libseccomp2` from `packages.txt`. Verify a personal PDF upload on the deployed instance before sharing the URL. If worker confinement is unavailable, the app rejects personal PDFs and the bundled sample and TXT paths remain available.
+### Configure AI & Cohere keys
 
-### Enable Groq AI answers
+Add keys to **Streamlit Cloud Secrets** or local `.streamlit/secrets.toml` (git-ignored):
 
-1. Create a Groq API key on the **Free** plan. Leave billing upgrades off for this demo.
-2. Add `GROQ_API_KEY` to Streamlit Cloud Secrets. For local development, use the environment or the ignored `.streamlit/secrets.toml` file. Keep the key out of Git.
-3. Ask a question. Groq automatically receives the question and every full chunk selected for the answer. For a visual question, mention a PDF page number or choose **PDF page for visual questions**. The app can also find a chart page from its retrieved caption. The upload panel describes this processing and asks visitors to use non-sensitive documents.
+```toml
+# LLM (NVIDIA NIM preferred when set; falls back to Groq)
+NVIDIA_API_KEY = "nvapi-..."
+GROQ_API_KEY = "gsk_..."
 
-One Qwen 3.8 27B call can plan retrieval and a second generates the answer. The answer call can include one rendered PDF page alongside the retrieved text. The page image receives its own citation ID. The app validates tool names and citation IDs. An in-process budget of eight calls per minute and 80 calls per rolling day protects the shared quota. When the app cannot get a model answer, the chat shows **llm limit crossed or not reachable**. Successful answers show clickable citations and the **Execution trace** when available.
-
-## Offline evaluation
-
-After installing `requirements-dev.txt`, run the evaluation without an API key or network access.
-
-```sh
-python -m pytest -q tests/test_demo_eval.py
+# Optional Cohere embeddings + reranking (falls back to local BGE Small / BM25+)
+COHERE_API_KEY = "..."
 ```
 
-| Checks | Local result |
-| --- | --- |
-| Retrieval, routing, and expected source pages across two synthetic reports | 14 passed |
-| Document instructions treated as source content | 1 passed |
-| Invalid uploads and document isolation | 7 passed |
-| Streamlit upload, citation clicks, reset, expiry, session isolation, and mocked AI fallback | 3 passed |
-| Hybrid fusion, HTTP 429 cooldown, and generated citation validation | 3 passed |
-| Personal PDF ingestion, citation preview, policy limits, and worker termination | 4 passed on macOS |
+- **LLM:** Uses `nvidia/nemotron-3.5-lightning-30b-a3b` when `NVIDIA_API_KEY` is configured (or `qwen/qwen3.8-27b` with `GROQ_API_KEY`). One call plans multi-query retrieval (`1–3` query variants) and a second synthesizes a strictly grounded answer at `temperature = 0.0` (optionally with one rendered PDF page PNG). Repeat questions in the same session are served from `state.answer_cache` with **0 LLM calls**.
+- **Embedder & Reranker:** Uses Cohere `embed-english-v3.0` (1024-dim) + `rerank-v3.5` when `COHERE_API_KEY` is configured, automatically falling back to local `BAAI/bge-small-en-v1.5` (384-dim) and/or `BM25Plus` + RRF on missing key or API failure.
 
-Run `python -m pytest -q` to include the Streamlit tests. The second evaluation document is the [Orchard Water sample](samples/orchard-water.pdf).
+## Offline evaluation & CI
 
-## Demo scope
+After installing `requirements-dev.txt`, run the full suite without API keys or network access:
 
-- Public uploads support UTF-8 text and personal text-based PDFs where worker isolation is available. The precomputed sample assets keep the recruiter walkthrough usable even if the worker is unavailable.
-- Hybrid retrieval combines BM25+ and BGE Small with reciprocal rank fusion. The chart path uses the chart's published caption and labels.
-- Chat and document state live in the tab session with a 30-minute deadline. Disconnect cleanup is best effort. Published previews for the synthetic fixtures contain only public sample data.
-- The original project used Qdrant hybrid search, Cohere reranking, vision-assisted ingestion, FastAPI, Redis, Docker, and LangSmith evaluations. Its reported metrics apply to that project. The live demo metrics above come from the fixtures in this repository.
+```sh
+pytest -q
+```
 
-See [the demo and release plan](DEMO_PLAN.md) for Community Cloud rehearsal and security checks.
+| Suite | Scope | Count |
+| --- | --- | --- |
+| [tests/test_demo_eval.py](tests/test_demo_eval.py) | Retrieval, routing, prompt-injection defense, upload limits, chunking, title/skills extraction | 31 passed |
+| [tests/test_app.py](tests/test_app.py) | Streamlit `AppTest` walkthrough, visual page citations, session isolation/expiry, query cache, fallbacks | 9 passed |
+| [tests/test_hybrid.py](tests/test_hybrid.py) | Hybrid RRF, multi-query fusion, Cohere embed/rerank, NVIDIA/Groq payload validation & HTTP 429 cooldown | 10 passed |
+| [tests/test_pdf_upload.py](tests/test_pdf_upload.py) | Personal PDF worker sandbox, limits, timeouts, and watchdogs | 10 total (2 passed in nested sandbox; all 10 run on Ubuntu CI with `libseccomp2`) |
+
+GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs the full 60-test suite on `ubuntu-latest` with `libseccomp2` (`REQUIRE_PDF_SANDBOX=1`) on every push to `main`.
+
+See [the demo and release plan](DEMO_PLAN.md) for deployment rehearsal and security checks.

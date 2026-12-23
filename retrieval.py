@@ -115,20 +115,6 @@ def is_skills_overview(question: str) -> bool:
     }
 
 
-def is_title_question(question: str) -> bool:
-    terms = tokens(question)
-    if terms & {"candidate", "applicant", "author"} and terms <= {
-        "name", "candidate", "applicant", "author", "person", "resume", "cv", "paper", "article",
-        "doc", "pdf", "file", "full", "actual", "exact",
-    }:
-        return True
-    return bool(terms & {"name", "title", "called"}) and terms <= {
-        "name", "title", "called", "file", "pdf", "doc", "paper", "article", "actual",
-        "exact", "full", "uploaded", "named", "candidate", "applicant", "author", "person",
-        "resume", "cv",
-    }
-
-
 def is_summary_question(question: str) -> bool:
     terms = tokens(question)
     if terms <= {"doc", "pdf", "paper", "article", "file", "describe"} and re.search(
