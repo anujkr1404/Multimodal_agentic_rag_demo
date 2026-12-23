@@ -54,6 +54,15 @@ def provider_key():
         return None
 
 
+def nvidia_key():
+    if key := os.environ.get("NVIDIA_API_KEY"):
+        return key
+    try:
+        return st.secrets.get("NVIDIA_API_KEY")
+    except FileNotFoundError:
+        return None
+
+
 def cohere_key():
     if key := os.environ.get("COHERE_API_KEY"):
         return key
@@ -111,7 +120,9 @@ def ask(question):
                       "visual_page": state.get(f"visual-page-{state.session_id}")}
             if state.index.vectors is not None:
                 inputs["encoder"] = state.get("encoder") or shared_encoder()
-            if key:
+            if nvidia:
+                inputs["agent"] = GroqAgent(nvidia, budget, provider="nvidia")
+            elif key:
                 inputs["agent"] = GroqAgent(key, budget)
             result = build_graph().invoke(inputs, config={"recursion_limit": 8})
         elapsed = round((perf_counter() - started) * 1000, 1)
@@ -126,6 +137,7 @@ def ask(question):
 
 
 paused = os.environ.get("DEMO_PAUSE_UPLOADS") == "1"
+nvidia = nvidia_key()
 key = provider_key()
 cohere = cohere_key()
 with st.sidebar:
@@ -155,8 +167,9 @@ with st.container(border=True, key="upload_panel"):
         st.button("Clear Chat & Files", icon=":material/delete_outline:", width="stretch",
                   on_click=reset, args=("Chat and files cleared.",))
     st.caption("PDFs must have selectable text and at most 20 pages.")
-    if key or cohere:
-        providers = " and ".join(name for name, active in (("Groq", key), ("Cohere", cohere)) if active)
+    if nvidia or key or cohere:
+        llm_name = "NVIDIA" if nvidia else "Groq" if key else None
+        providers = " and ".join(name for name in (llm_name, "Cohere" if cohere else None) if name)
         st.caption(f"Use non-sensitive files. Questions and relevant passages or page images are sent to {providers}.")
     if paused:
         st.warning("New uploads are paused.")
@@ -224,8 +237,8 @@ main, side = st.columns([1.7, 1], gap="medium")
 with main:
     with st.container(border=True, key="chat_panel"):
         st.subheader("Ask your document")
-        if not key:
-            st.caption("Groq API key is unavailable.")
+        if not nvidia and not key:
+            st.caption("LLM API key is unavailable.")
         if not state.document:
             st.caption("Upload a file above to start asking questions.")
         elif not state.history and state.document.sample != "harbor-energy":

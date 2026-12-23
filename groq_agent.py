@@ -8,6 +8,9 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 MODEL = "qwen/qwen3.8-27b"
+NVIDIA_MODEL = "thinkingmachines/inkling-2-small"
+GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+NVIDIA_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
 TOOLS = {"text", "structured"}
 INSUFFICIENT_EVIDENCE = "I couldn’t find enough evidence in this document to answer that."
 PLAN_FIELDS = {"query": {"type": "string"}, "tools": {"type": "array", "items": {
@@ -42,9 +45,10 @@ class RequestBudget:
 
 
 class GroqAgent:
-    def __init__(self, key, budget):
+    def __init__(self, key, budget, *, provider="groq"):
         self.key = key
         self.budget = budget
+        self.provider = provider
 
     def complete(self, instructions, payload, image=None, *, fields):
         self.budget.take()
@@ -54,31 +58,47 @@ class GroqAgent:
                 {"type": "text", "text": content},
                 {"type": "image_url", "image_url": {"url": image}},
             ]
-        response_format = {"type": "json_object"} if image else {
-            "type": "json_schema", "json_schema": {
-                "name": "agentic_rag_demo_response", "strict": True, "schema": {
-                    "type": "object", "properties": fields,
-                    "required": list(fields), "additionalProperties": False,
+        if self.provider == "nvidia":
+            url = NVIDIA_URL
+            body_dict = {
+                "model": NVIDIA_MODEL, "temperature": 0.1, "stream": False,
+                "max_tokens": 650, "response_format": {"type": "json_object"},
+                "messages": [
+                    {"role": "system", "content": instructions},
+                    {"role": "user", "content": content},
+                ],
+            }
+        else:
+            url = GROQ_URL
+            response_format = {"type": "json_object"} if image else {
+                "type": "json_schema", "json_schema": {
+                    "name": "agentic_rag_demo_response", "strict": True, "schema": {
+                        "type": "object", "properties": fields,
+                        "required": list(fields), "additionalProperties": False,
+                    },
                 },
-            },
-        }
-        body = json.dumps({
-            "model": MODEL, "temperature": 0.1, "reasoning_effort": "none", "stream": False,
-            "max_completion_tokens": 650, "response_format": response_format,
-            "messages": [
-                {"role": "system", "content": instructions},
-                {"role": "user", "content": content},
-            ],
-        }).encode()
+            }
+            body_dict = {
+                "model": MODEL, "temperature": 0.1, "reasoning_effort": "none", "stream": False,
+                "max_completion_tokens": 650, "response_format": response_format,
+                "messages": [
+                    {"role": "system", "content": instructions},
+                    {"role": "user", "content": content},
+                ],
+            }
+        body = json.dumps(body_dict).encode()
         request = Request(
-            "https://api.groq.com/openai/v1/chat/completions", data=body,
+            url, data=body,
             headers={"Authorization": f"Bearer {self.key}", "Content-Type": "application/json",
                      "User-Agent": "AgenticRagDemo/1.0"},
         )
         try:
             with urlopen(request, timeout=15) as response:
                 result = json.loads(response.read(65_536))
-            value = json.loads(result["choices"][0]["message"]["content"])
+            raw = result["choices"][0]["message"]["content"].strip()
+            if raw.startswith("```"):
+                raw = raw.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+            value = json.loads(raw)
             if isinstance(value, dict):
                 return value
         except HTTPError as error:

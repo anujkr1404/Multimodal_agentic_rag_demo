@@ -133,3 +133,18 @@ def test_cohere_encoder_embeds_and_falls_back_on_error(monkeypatch):
     assert kw == [0] and sem == [] and fused == [0]
     with pytest.raises(ConnectionError):
         encoder.documents(["Alpha"])
+
+
+def test_nvidia_provider_sends_inkling_2_small_and_parses_fenced_json(monkeypatch):
+    def respond(request, timeout):
+        assert request.full_url == "https://integrate.api.nvidia.com/v1/chat/completions"
+        payload = json.loads(request.data)
+        assert payload["model"] == "thinkingmachines/inkling-2-small"
+        assert "reasoning_effort" not in payload
+        assert payload["max_tokens"] == 650
+        fenced = '```json\n{"answer": "Twelve dollars.", "sources": [1]}\n```'
+        return io.BytesIO(json.dumps({"choices": [{"message": {"content": fenced}}]}).encode())
+
+    monkeypatch.setattr(groq_agent, "urlopen", respond)
+    agent = GroqAgent("nvidia-test-key", RequestBudget(), provider="nvidia")
+    assert agent.answer("What is the budget?", [Evidence(1, "Text", "Budget is $12.")]) == ("Twelve dollars.", [1])

@@ -19,6 +19,7 @@ def new_app():
 @pytest.fixture(autouse=True)
 def offline_app(monkeypatch):
     monkeypatch.setenv("DEMO_DISABLE_BGE", "1")
+    monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.delenv("COHERE_API_KEY", raising=False)
     monkeypatch.setattr(streamlit, "secrets", {})
