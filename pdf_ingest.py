@@ -4,6 +4,7 @@ import base64
 import binascii
 import json
 from pathlib import Path
+import signal
 import subprocess
 import sys
 from tempfile import TemporaryFile
@@ -15,7 +16,7 @@ from chunking import CHUNK_SIZE
 
 WORKER = Path(__file__).with_name("pdf_worker.py").resolve()
 MEMORY_LIMIT = 512 * 1024**2
-WALL_TIMEOUT_SECONDS = 9
+WALL_TIMEOUT_SECONDS = 25
 
 
 def watch_memory(process, stop, exceeded):
@@ -58,6 +59,8 @@ def parse_pdf(data):
                     raise ValueError("This PDF exceeded the worker memory limit. Try a smaller document.")
                 returncode = process.returncode
             if returncode:
+                if returncode == -getattr(signal, "SIGXCPU", 24):
+                    raise ValueError("This PDF exceeded the worker CPU limit. Try a smaller document.")
                 raise ValueError("The PDF worker stopped before it could finish.")
             output.seek(0)
             payload = json.loads(output.read(6_000_001))

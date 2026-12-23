@@ -33,8 +33,8 @@ CHART_CAPTION = re.compile(r"(?i)^(figure|fig\.|chart|graph)\s+\w+")
 
 def confine():
     if sys.platform == "linux":
-        resource.setrlimit(resource.RLIMIT_AS, (1024 * 1024**2,) * 2)
-    resource.setrlimit(resource.RLIMIT_CPU, (5, 6))
+        resource.setrlimit(resource.RLIMIT_AS, (1536 * 1024**2,) * 2)
+    resource.setrlimit(resource.RLIMIT_CPU, (20, 22))
     resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_OUTPUT,) * 2)
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     if sys.platform == "darwin":
