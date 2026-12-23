@@ -11,8 +11,8 @@ showErrorDetails = "none"
 
 [theme]
 base = "light"
-primaryColor = "#3455D1"
-backgroundColor = "#F4F7FC"
-secondaryBackgroundColor = "#E9EFFA"
-textColor = "#152343"
+primaryColor = "#C2592B"
+backgroundColor = "#FAF6F0"
+secondaryBackgroundColor = "#F5EDE3"
+textColor = "#2C1F17"
 font = "sans serif"
