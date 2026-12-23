@@ -61,6 +61,9 @@ class CohereEncoder:
     def query(self, text):
         return self._embed([text], "search_query")[0]
 
+    def queries(self, texts):
+        return self._embed(list(texts), "search_query")
+
 
 class Encoder:
     def __init__(self):
@@ -117,3 +120,45 @@ class HybridIndex:
             for rank, index in enumerate(ranking, 1):
                 scores[index] = scores.get(index, 0) + 1 / (60 + rank)
         return keyword, semantic, sorted(scores, key=lambda i: (-scores[i], i))
+
+    def search_multi(self, query_specs, eligible, encoder):
+        if len(query_specs) == 1:
+            q_tokens, q_text, minimum = query_specs[0]
+            return self.search(q_tokens, q_text, eligible, encoder, minimum)
+        query_vecs = None
+        if self.vectors is not None and encoder is not None and eligible:
+            try:
+                texts = [q_text for _, q_text, _ in query_specs]
+                if hasattr(encoder, "queries"):
+                    query_vecs = encoder.queries(texts)
+                else:
+                    query_vecs = [encoder.query(t) for t in texts]
+            except Exception:
+                query_vecs = None
+        threshold = getattr(encoder, "min_similarity", MIN_SEMANTIC_SIMILARITY)
+        all_kw, all_sem, scores = [], [], {}
+        for idx, (q_tokens, _q_text, minimum) in enumerate(query_specs):
+            kw = []
+            if q_tokens:
+                kw_scores = self.keyword.get_scores(sorted(q_tokens))
+                kw = sorted(
+                    (i for i in eligible if len(q_tokens & self.terms[i]) >= minimum),
+                    key=lambda i: (-kw_scores[i], i),
+                )[:RANK_WINDOW]
+            sem = []
+            if query_vecs is not None:
+                similarities = self.vectors @ query_vecs[idx]
+                sem = sorted(
+                    (i for i in eligible if similarities[i] >= threshold),
+                    key=lambda i: (-similarities[i], i),
+                )[:RANK_WINDOW]
+            for ranking in (kw, sem):
+                for rank, item_idx in enumerate(ranking, 1):
+                    scores[item_idx] = scores.get(item_idx, 0) + 1 / (60 + rank)
+            all_kw.extend(kw)
+            all_sem.extend(sem)
+        return (
+            list(dict.fromkeys(all_kw))[:RANK_WINDOW],
+            list(dict.fromkeys(all_sem))[:RANK_WINDOW],
+            sorted(scores, key=lambda i: (-scores[i], i)),
+        )

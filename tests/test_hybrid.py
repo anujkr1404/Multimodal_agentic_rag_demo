@@ -149,3 +149,37 @@ def test_nvidia_provider_sends_nemotron_lightning_and_parses_fenced_json(monkeyp
     monkeypatch.setattr(groq_agent, "urlopen", respond)
     agent = GroqAgent("nvidia-test-key", RequestBudget(), provider="nvidia")
     assert agent.answer("What is the budget?", [Evidence(1, "Text", "Budget is $12.")]) == ("Twelve dollars.", [1])
+
+
+def test_multi_query_plan_and_search_multi_fusion(monkeypatch):
+    monkeypatch.setattr(GroqAgent, "complete", lambda *_, **__: {
+        "query": "educational qualification",
+        "queries": ["educational qualification", "education degree university"],
+        "tools": ["text"],
+    })
+    agent = GroqAgent("nvidia-test-key", RequestBudget(), provider="nvidia")
+    query, queries, tools = agent.plan("educational qualification?", False)
+    assert query == "educational qualification"
+    assert queries == ["educational qualification", "education degree university"]
+    assert tools == ["text"]
+
+    class MultiEncoder:
+        def documents(self, passages):
+            return np.asarray([[1.0, 0.0], [0.0, 1.0]])
+
+        def queries(self, texts):
+            assert texts == ["educational qualification", "education degree university"]
+            return np.asarray([[0.0, 0.1], [1.0, 0.0]])
+
+    passages = (
+        Evidence(1, "Text", "B.Tech in Computer Science, XYZ University", "Education"),
+        Evidence(1, "Text", "Python, SQL, Docker", "Skills"),
+    )
+    enc = MultiEncoder()
+    index = HybridIndex.build(passages, tokens, enc)
+    kw, sem, fused = index.search_multi(
+        [(tokens(q), q, 1) for q in queries],
+        [0, 1],
+        enc,
+    )
+    assert 0 in kw and 0 in sem and fused[0] == 0

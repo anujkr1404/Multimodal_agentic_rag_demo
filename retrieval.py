@@ -178,6 +178,7 @@ class Run(TypedDict, total=False):
     agent: object
     plan: list[str]
     rewritten: str
+    queries: list[str]
     notice: str
     answer: str
     visual_page: int | None
@@ -203,12 +204,17 @@ def route(state: Run) -> dict:
         return changes
     if state.get("agent"):
         try:
-            query, plan = state["agent"].plan(
+            planned = state["agent"].plan(
                 state["query"], any(item.kind != "Text" for item in state["document"].evidence),
             )
+            if len(planned) == 3:
+                query, queries, plan = planned
+            else:
+                query, plan = planned
+                queries = [query]
             if is_skills_overview(state["query"]) and "text" not in plan:
                 plan = ["text", *plan]
-            changes.update(rewritten=query, plan=plan)
+            changes.update(rewritten=query, queries=queries, plan=plan)
         except ConnectionError as error:
             changes["notice"] = str(error)
     return changes
@@ -233,10 +239,16 @@ def retrieve(state: Run, structured: bool) -> dict:
         if structured and requested and item.kind not in requested:
             continue
         eligible.append(index)
+    query_texts = state.get("queries") or [state.get("rewritten", state["query"])]
+    query_specs = []
+    for text in query_texts:
+        q_tokens = tokens(text) - STRUCTURED
+        q_min = 2 if len(q_tokens) >= 3 else 1
+        query_specs.append((q_tokens, text, q_min))
     trace = {}
     if search_index := state.get("index"):
-        keyword, semantic, fused = search_index.search(
-            query, state.get("rewritten", state["query"]), eligible, state.get("encoder"), minimum,
+        keyword, semantic, fused = search_index.search_multi(
+            query_specs, eligible, state.get("encoder"),
         )
         trace = {name: [passages[i] for i in ranking[:3]] for name, ranking in
                  (("Keyword", keyword), ("Semantic", semantic), ("Hybrid", fused))}
