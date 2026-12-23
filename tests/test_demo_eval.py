@@ -78,7 +78,7 @@ def test_text_chunks_use_800_characters_and_200_overlap():
 
 
 @pytest.mark.parametrize("query", ["name of all skill from this", "list all skills from this"])
-def test_resume_skills_phrasings_route_to_skills_lookup(graph, query):
+def test_resume_skills_phrasings_retrieve_skills_section(graph, query):
     resume = Document(
         "resume.pdf",
         (
@@ -89,23 +89,22 @@ def test_resume_skills_phrasings_route_to_skills_lookup(graph, query):
         1,
     )
     result = graph.invoke({"query": query, "document": resume})
-    assert result["trace"][0]["tool"] == "Skills section lookup"
-    assert [item.text for item in result["evidence"]] == ["Python, SQL, Docker"]
+    assert result["trace"][0]["tool"] == "Text retrieval"
+    assert any(item.text == "Python, SQL, Docker" for item in result["evidence"])
 
 
-@pytest.mark.parametrize("section,expected", [("Document title", "Alex Rivera"), (None, "Alex Rivera | alex@example.com")])
-def test_candidate_name_query_uses_title_or_first_page_fallback(graph, section, expected):
+def test_candidate_name_query_retrieves_document_title(graph):
     resume = Document(
         "resume.pdf",
         (
-            Evidence(1, "Text", expected, section),
+            Evidence(1, "Text", "Alex Rivera", "Document title"),
             Evidence(1, "Text", "Python, SQL", "Skills"),
         ),
         1,
     )
     result = graph.invoke({"query": "name of the candidate", "document": resume})
-    assert result["trace"][0]["tool"] == "Document title lookup"
-    assert [item.text for item in result["evidence"]] == [expected]
+    assert result["trace"][0]["tool"] == "Text retrieval"
+    assert [item.text for item in result["evidence"]] == ["Alex Rivera"]
 
 
 def test_inline_skills_heading_extracted():

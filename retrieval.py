@@ -38,6 +38,8 @@ class Evidence:
 
     @property
     def searchable_text(self) -> str:
+        if self.section == "Document title":
+            return f"Document title / Candidate name: {self.text}"
         return f"{self.section}: {self.text}" if self.section else self.text
 
 
@@ -67,9 +69,12 @@ def load_upload(name: str, data: bytes) -> Document:
         for pdf in sorted(SAMPLES.glob("*.pdf")):
             if data == pdf.read_bytes():
                 manifest = json.loads(pdf.with_suffix(".json").read_text(encoding="utf-8"))
+                items = [Evidence(**item) for item in manifest["evidence"]]
+                if (title := manifest.get("title")) and not any(item.section == "Document title" for item in items):
+                    items.insert(0, Evidence(1, "Text", title, "Document title"))
                 return Document(
-                    pdf.name, tuple(Evidence(**item) for item in manifest["evidence"]),
-                    manifest["pages"], pdf.stem, title=manifest.get("title"),
+                    pdf.name, tuple(items),
+                    manifest["pages"], pdf.stem, title=title,
                 )
         if os.environ.get("DEMO_DISABLE_PDF_UPLOADS") == "1":
             raise ValueError("Personal PDF uploads are temporarily disabled. Try the sample PDF or a .txt file.")
@@ -186,26 +191,6 @@ def route(state: Run) -> dict:
         return changes
     document = state["document"]
     started = perf_counter()
-    # Rule-based title and skills shortcuts disabled for now to test hybrid/vector retrieval.
-    # skills = (
-    #     [item for item in document.evidence if item.section == "Skills" and item.kind == "Text"][:8]
-    #     if is_skills_overview(state["query"]) else []
-    # )
-    # if is_title_question(state["query"]) or is_summary_question(state["query"]) or skills:
-    #     if is_title_question(state["query"]):
-    #         title = next((item for item in document.evidence if item.section == "Document title"), None)
-    #         if title is None and document.title:
-    #             title = Evidence(1, "Text", document.title, "Document title")
-    #         if title is None:
-    #             title = next((item for item in document.evidence if item.page == 1 and item.kind == "Text"), None)
-    #         evidence = [title] if title else []
-    #         tool = "Document title lookup"
-    #     elif skills:
-    #         evidence = skills
-    #         tool = "Skills section lookup"
-    #     else:
-    #         evidence = summary_evidence(document)
-    #         tool = "Document overview"
     if is_summary_question(state["query"]):
         evidence = summary_evidence(document)
         tool = "Document overview"

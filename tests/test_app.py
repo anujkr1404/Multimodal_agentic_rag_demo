@@ -138,15 +138,17 @@ def test_provider_exception_after_reload_shows_unavailable_status(monkeypatch):
 def test_summary_and_title_shorthand_use_document_evidence(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "local-test-key")
 
-    def plan(*_):
-        pytest.fail("Document overview requests should not need a planning API call")
+    def plan(_, question, __):
+        if "summery" in question:
+            pytest.fail("Document overview requests should not need a planning API call")
+        return question, ["text"]
 
     def answer(_, question, evidence):
         if question.startswith("Summarize"):
             assert {item.page for item in evidence} == {1, 2, 3}
             return "The report describes the harbor's electrification pilot.", [1]
-        assert [item.text for item in evidence] == ["Harbor Energy Review"]
-        return "Harbor Energy Review", [1]
+        assert any(item.text == "Harbor Energy Review" for item in evidence)
+        return "Harbor Energy Review", [next(i for i, item in enumerate(evidence, 1) if item.text == "Harbor Energy Review")]
 
     monkeypatch.setattr(GroqAgent, "plan", plan)
     monkeypatch.setattr(GroqAgent, "answer", answer)
