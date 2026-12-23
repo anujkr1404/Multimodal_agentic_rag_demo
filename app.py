@@ -11,7 +11,7 @@ from langsmith import tracing_context
 import streamlit as st
 
 from groq_agent import GroqAgent, RequestBudget
-from hybrid import Encoder, HybridIndex
+from hybrid import CohereEncoder, Encoder, HybridIndex
 from retrieval import SAMPLES, build_graph, load_upload, tokens
 
 SESSION_SECONDS = 30 * 60
@@ -54,11 +54,20 @@ def provider_key():
         return None
 
 
+def cohere_key():
+    if key := os.environ.get("COHERE_API_KEY"):
+        return key
+    try:
+        return st.secrets.get("COHERE_API_KEY")
+    except FileNotFoundError:
+        return None
+
+
 def reset(message=None):
     state.clear()
     state.update(session_id=uuid4().hex, deadline=monotonic() + SESSION_SECONDS,
                  document=None, history=[], source=None, upload_key=None, upload_error=None,
-                 notice=message, index=None, in_flight=False)
+                 notice=message, index=None, encoder=None, in_flight=False)
 
 
 def current(session_id):
@@ -101,7 +110,7 @@ def ask(question):
             inputs = {"query": question, "document": state.document, "index": state.index,
                       "visual_page": state.get(f"visual-page-{state.session_id}")}
             if state.index.vectors is not None:
-                inputs["encoder"] = shared_encoder()
+                inputs["encoder"] = state.get("encoder") or shared_encoder()
             if key:
                 inputs["agent"] = GroqAgent(key, budget)
             result = build_graph().invoke(inputs, config={"recursion_limit": 8})
@@ -118,6 +127,7 @@ def ask(question):
 
 paused = os.environ.get("DEMO_PAUSE_UPLOADS") == "1"
 key = provider_key()
+cohere = cohere_key()
 with st.sidebar:
     st.subheader("Session")
     session_clock()
@@ -145,25 +155,20 @@ with st.container(border=True, key="upload_panel"):
         st.button("Clear Chat & Files", icon=":material/delete_outline:", width="stretch",
                   on_click=reset, args=("Chat and files cleared.",))
     st.caption("PDFs must have selectable text and at most 20 pages.")
-    if key:
-        st.caption("Use non-sensitive files. Questions and relevant passages or page images are sent to Groq.")
+    if key or cohere:
+        providers = " and ".join(name for name, active in (("Groq", key), ("Cohere", cohere)) if active)
+        st.caption(f"Use non-sensitive files. Questions and relevant passages or page images are sent to {providers}.")
     if paused:
         st.warning("New uploads are paused.")
     if uploaded is None and state.upload_key is not None and not paused:
         state.pop(f"visual-page-{state.session_id}", None)
-        state.update(document=None, index=None, history=[], source=None, upload_key=None, upload_error=None)
+        state.update(document=None, index=None, encoder=None, history=[], source=None, upload_key=None, upload_error=None)
     if uploaded is not None and not paused:
         data = uploaded.getvalue()
         upload_key = (uploaded.name, hashlib.sha256(data).digest())
         if upload_key != state.upload_key:
             state.pop(f"visual-page-{state.session_id}", None)
-            state.update(document=None, index=None, history=[], source=None, upload_key=None, upload_error=None)
-            encoder = None
-            if os.environ.get("DEMO_DISABLE_BGE") != "1":
-                try:
-                    encoder = shared_encoder()
-                except Exception:
-                    encoder = None
+            state.update(document=None, index=None, encoder=None, history=[], source=None, upload_key=None, upload_error=None)
             capacity = upload_capacity()
             if capacity.acquire(blocking=False):
                 try:
@@ -174,15 +179,26 @@ with st.container(border=True, key="upload_panel"):
                     except ValueError as exc:
                         document, error = None, str(exc)
                     index = None
+                    active_encoder = None
                     if document:
                         with st.spinner("Indexing document…"):
-                            try:
-                                index = HybridIndex.build(document.evidence, tokens, encoder)
-                            except Exception:
-                                # A model download or local inference failure keeps BM25 available.
-                                index = HybridIndex.build(document.evidence, tokens, None)
+                            if cohere:
+                                try:
+                                    active_encoder = CohereEncoder(cohere)
+                                    index = HybridIndex.build(document.evidence, tokens, active_encoder)
+                                except Exception:
+                                    active_encoder = None
+                                    index = None
+                            if index is None:
+                                try:
+                                    active_encoder = None if os.environ.get("DEMO_DISABLE_BGE") == "1" else shared_encoder()
+                                    index = HybridIndex.build(document.evidence, tokens, active_encoder)
+                                except Exception:
+                                    # A model download or local inference failure keeps BM25 available.
+                                    active_encoder = None
+                                    index = HybridIndex.build(document.evidence, tokens, None)
                     if current(session):
-                        state.update(document=document, index=index, history=[], source=None,
+                        state.update(document=document, index=index, encoder=active_encoder, history=[], source=None,
                                      upload_key=upload_key, upload_error=error)
                 finally:
                     capacity.release()

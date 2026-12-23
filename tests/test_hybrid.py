@@ -7,7 +7,8 @@ import pytest
 
 import groq_agent
 from groq_agent import GroqAgent, GroqUnavailable, RequestBudget
-from hybrid import HybridIndex
+import hybrid
+from hybrid import CohereEncoder, HybridIndex
 from retrieval import Evidence, tokens
 
 
@@ -98,7 +99,37 @@ def test_semantic_search_runs_even_when_keyword_set_is_empty():
     passages = (Evidence(1, "Chart", "Figure 1: Monthly output"), Evidence(2, "Chart", "Figure 2: Costs"))
     encoder = Encoder()
     index = HybridIndex.build(passages, tokens, encoder)
-    keyword, semantic, hybrid = index.search(set(), "Compare the chart and table", [0, 1], encoder, 1)
+    keyword, semantic, hybrid_ranking = index.search(set(), "Compare the chart and table", [0, 1], encoder, 1)
     assert keyword == []
     assert semantic == [0]
-    assert hybrid == [0]
+    assert hybrid_ranking == [0]
+
+
+def test_cohere_encoder_embeds_and_falls_back_on_error(monkeypatch):
+    calls = []
+
+    def respond(request, timeout):
+        body = json.loads(request.data)
+        calls.append(body["input_type"])
+        vectors = [[3.0, 4.0], [0.0, 5.0]] if body["input_type"] == "search_document" else [[3.0, 4.0]]
+        return io.BytesIO(json.dumps({"embeddings": {"float": vectors}}).encode())
+
+    monkeypatch.setattr(hybrid, "urlopen", respond)
+    encoder = CohereEncoder("cohere-test-key")
+    passages = (Evidence(1, "Text", "Alpha"), Evidence(2, "Text", "Beta"))
+    index = HybridIndex.build(passages, tokens, encoder)
+    assert calls == ["search_document"]
+    assert np.allclose(index.vectors[0], [0.6, 0.8])
+    kw, sem, fused = index.search(tokens("Alpha"), "Alpha", [0, 1], encoder, 1)
+    assert calls == ["search_document", "search_query"]
+    assert kw == [0] and sem == [0, 1] and fused == [0, 1]
+
+    def fail(request, timeout):
+        raise HTTPError(request.full_url, 429, "limit", {}, io.BytesIO())
+
+    monkeypatch.setattr(hybrid, "urlopen", fail)
+    # Query-time failure falls back to keyword results without raising.
+    kw, sem, fused = index.search(tokens("Alpha"), "Alpha", [0, 1], encoder, 1)
+    assert kw == [0] and sem == [] and fused == [0]
+    with pytest.raises(ConnectionError):
+        encoder.documents(["Alpha"])

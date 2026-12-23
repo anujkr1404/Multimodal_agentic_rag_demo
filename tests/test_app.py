@@ -20,6 +20,7 @@ def new_app():
 def offline_app(monkeypatch):
     monkeypatch.setenv("DEMO_DISABLE_BGE", "1")
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("COHERE_API_KEY", raising=False)
     monkeypatch.setattr(streamlit, "secrets", {})
 
 
@@ -183,3 +184,17 @@ def test_greeting_and_about_document_use_one_llm_call(monkeypatch):
     app.chat_input[0].set_value("tell me about this doc?").run()
     assert not app.exception
     assert app.session_state.history[-1][4] == "It describes shore power usage at the harbor."
+
+
+def test_cohere_failure_falls_back_to_existing_retrieval(monkeypatch):
+    monkeypatch.setenv("COHERE_API_KEY", "cohere-test-key")
+    monkeypatch.setenv("GROQ_API_KEY", "local-test-key")
+    monkeypatch.setattr("hybrid.CohereEncoder.documents", lambda *_: (_ for _ in ()).throw(ConnectionError("down")))
+    monkeypatch.setattr(GroqAgent, "plan", lambda _, q, __: (q, ["text"]))
+    monkeypatch.setattr(GroqAgent, "answer", lambda *_: ("Seahorse inventory is seven units.", [1]))
+    app = new_app()
+    app.file_uploader[0].set_value(("notes.txt", b"Seahorse inventory: seven units.", "text/plain")).run()
+    assert not app.exception
+    app.chat_input[0].set_value("Seahorse").run()
+    assert not app.exception
+    assert app.session_state.history[-1][4] == "Seahorse inventory is seven units."
