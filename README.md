@@ -1,6 +1,6 @@
-# Source Desk
+# AGENTIC RAG DEMO
 
-Source Desk is a hybrid document RAG demo. Upload your own text-based PDF or the [Harbor Energy sample](samples/harbor-energy.pdf), then follow the citations from the conversation to the original pages. Once a Groq Free plan key is configured, questions automatically use the model.
+AGENTIC RAG DEMO is a hybrid document RAG demo. Upload your own text-based PDF or the [Harbor Energy sample](samples/harbor-energy.pdf), then follow the citations from the conversation to the original pages. Once a Groq Free plan key is configured, questions automatically use the model.
 
 ## Two-minute walkthrough
 

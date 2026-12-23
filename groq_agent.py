@@ -56,7 +56,7 @@ class GroqAgent:
             ]
         response_format = {"type": "json_object"} if image else {
             "type": "json_schema", "json_schema": {
-                "name": "source_desk_response", "strict": True, "schema": {
+                "name": "agentic_rag_demo_response", "strict": True, "schema": {
                     "type": "object", "properties": fields,
                     "required": list(fields), "additionalProperties": False,
                 },
@@ -73,7 +73,7 @@ class GroqAgent:
         request = Request(
             "https://api.groq.com/openai/v1/chat/completions", data=body,
             headers={"Authorization": f"Bearer {self.key}", "Content-Type": "application/json",
-                     "User-Agent": "SourceDesk/1.0"},
+                     "User-Agent": "AgenticRagDemo/1.0"},
         )
         try:
             with urlopen(request, timeout=15) as response:

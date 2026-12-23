@@ -1,4 +1,4 @@
-"""Offline checks against the same ingestion and graph used by Source Desk."""
+"""Offline checks against the same ingestion and graph used by AGENTIC RAG DEMO."""
 
 import pytest
 

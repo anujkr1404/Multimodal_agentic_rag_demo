@@ -22,7 +22,7 @@ PROMPTS = (
     "Who owns the harbor's offshore wind turbines?",
 )
 
-st.set_page_config(page_title="Source Desk | Document RAG", page_icon=":material/description:",
+st.set_page_config(page_title="AGENTIC RAG DEMO | Document RAG", page_icon=":material/description:",
                    layout="wide", initial_sidebar_state="collapsed")
 
 st.html(Path(__file__).with_name("ui.css"))
@@ -125,7 +125,7 @@ with st.sidebar:
 
 st.html("""
 <header class="desk-hero">
-  <h1>Source Desk</h1>
+  <h1>AGENTIC RAG DEMO</h1>
   <p>Ask a question about your document and open the cited page to check the answer.</p>
 </header>
 """)
