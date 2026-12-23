@@ -183,3 +183,22 @@ def test_multi_query_plan_and_search_multi_fusion(monkeypatch):
         enc,
     )
     assert 0 in kw and 0 in sem and fused[0] == 0
+
+
+def test_cohere_rerank_reorders_and_falls_back_on_error(monkeypatch):
+    def respond(request, timeout):
+        assert request.full_url == "https://api.cohere.com/v2/rerank"
+        body = json.loads(request.data)
+        assert body["model"] == "rerank-v3.5"
+        assert body["documents"] == ["Attention Is All You Need", "Ashish Vaswani, Noam Shazeer"]
+        return io.BytesIO(json.dumps({"results": [{"index": 1}, {"index": 0}]}).encode())
+
+    monkeypatch.setattr(hybrid, "urlopen", respond)
+    encoder = CohereEncoder("cohere-test-key")
+    assert encoder.rerank("all names of the author?", ["Attention Is All You Need", "Ashish Vaswani, Noam Shazeer"]) == [1, 0]
+
+    def fail(request, timeout):
+        raise HTTPError(request.full_url, 500, "err", {}, io.BytesIO())
+
+    monkeypatch.setattr(hybrid, "urlopen", fail)
+    assert encoder.rerank("all names of the author?", ["A", "B"]) is None

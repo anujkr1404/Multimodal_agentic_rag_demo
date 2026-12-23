@@ -247,9 +247,21 @@ def retrieve(state: Run, structured: bool) -> dict:
         query_specs.append((q_tokens, text, q_min))
     trace = {}
     if search_index := state.get("index"):
+        encoder = state.get("encoder")
         keyword, semantic, fused = search_index.search_multi(
-            query_specs, eligible, state.get("encoder"),
+            query_specs, eligible, encoder,
         )
+        if not structured and any(passages[i].section == "Document title" for i in fused):
+            opener = next(
+                (i for i in eligible if passages[i].page == 1 and passages[i].section is None),
+                None,
+            )
+            if opener is not None and opener not in fused:
+                fused = [*fused, opener]
+        if len(fused) > 1 and encoder is not None and hasattr(encoder, "rerank"):
+            candidates = fused[:15]
+            if reranked := encoder.rerank(state["query"], [passages[i].searchable_text for i in candidates], top_n=5):
+                fused = [candidates[j] for j in reranked]
         trace = {name: [passages[i] for i in ranking[:3]] for name, ranking in
                  (("Keyword", keyword), ("Semantic", semantic), ("Hybrid", fused))}
         ranked = [(0, passages[i]) for i in fused]
@@ -264,6 +276,13 @@ def retrieve(state: Run, structured: bool) -> dict:
                 matches.append(match)
     else:
         matches = [item for score, item in ranked if score == ranked[0][0]][:5] if ranked else []
+        if not structured and any(item.section == "Document title" for item in matches):
+            opener = next(
+                (item for item in passages if item.page == 1 and item.kind == "Text" and item.section is None),
+                None,
+            )
+            if opener is not None and opener not in matches and len(matches) < 5:
+                matches.append(opener)
     return {
         "evidence": state["evidence"] + matches,
         "trace": state["trace"] + [{

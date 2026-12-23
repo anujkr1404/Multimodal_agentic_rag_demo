@@ -12,7 +12,8 @@ from rank_bm25 import BM25Plus
 
 MODEL = "BAAI/bge-small-en-v1.5"
 COHERE_MODEL = "embed-english-v3.0"
-RANK_WINDOW = 8
+COHERE_RERANK_MODEL = "rerank-v3.5"
+RANK_WINDOW = 15
 MIN_SEMANTIC_SIMILARITY = 0.56
 
 
@@ -23,7 +24,7 @@ def _normalize(vectors: np.ndarray) -> np.ndarray:
 
 
 class CohereEncoder:
-    min_similarity = 0.35
+    min_similarity = 0.20
 
     def __init__(self, api_key: str):
         self.api_key = api_key
@@ -63,6 +64,34 @@ class CohereEncoder:
 
     def queries(self, texts):
         return self._embed(list(texts), "search_query")
+
+    def rerank(self, query_text: str, documents: list[str], top_n: int = 5) -> list[int] | None:
+        if not documents:
+            return []
+        body = json.dumps({
+            "model": COHERE_RERANK_MODEL,
+            "query": query_text,
+            "documents": documents,
+            "top_n": min(top_n, len(documents)),
+        }).encode()
+        request = Request(
+            "https://api.cohere.com/v2/rerank",
+            data=body,
+            headers={
+                "Authorization": f"Bearer {self.api_key}",
+                "Content-Type": "application/json",
+                "User-Agent": "AgenticRagDemo/1.0",
+            },
+        )
+        try:
+            with urlopen(request, timeout=15) as response:
+                payload = json.loads(response.read(1_048_576))
+            indices = [item["index"] for item in payload["results"]]
+            if all(isinstance(i, int) and 0 <= i < len(documents) for i in indices):
+                return indices
+        except (HTTPError, URLError, OSError, ValueError, KeyError, TypeError):
+            pass
+        return None
 
 
 class Encoder:

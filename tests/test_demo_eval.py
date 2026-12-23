@@ -145,3 +145,19 @@ def test_zero_match_query_passes_document_overview_for_specific_answer(graph):
     })
     assert result["answer"] == "No offshore wind turbines are mentioned in this document."
     assert result["evidence"] == []
+
+
+def test_title_match_includes_opening_page1_block_for_authors(graph):
+    paper = Document(
+        "paper.pdf",
+        (
+            Evidence(1, "Text", "Attention Is All You Need", "Document title"),
+            Evidence(1, "Text", "Ashish Vaswani, Noam Shazeer, Niki Parmar"),
+            Evidence(2, "Text", "Scaled dot-product attention"),
+        ),
+        2,
+    )
+    result = graph.invoke({"query": "author names", "document": paper})
+    texts = [item.text for item in result["evidence"]]
+    assert "Attention Is All You Need" in texts
+    assert "Ashish Vaswani, Noam Shazeer, Niki Parmar" in texts
