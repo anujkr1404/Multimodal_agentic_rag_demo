@@ -65,6 +65,7 @@ class GroqAgent:
             body_dict = {
                 "model": NVIDIA_MODEL, "temperature": 0.0, "stream": False,
                 "max_tokens": 650, "reasoning_effort": "none",
+                "response_format": {"type": "json_object"},
                 "messages": [
                     {"role": "system", "content": instructions},
                     {"role": "user", "content": content},
@@ -100,6 +101,8 @@ class GroqAgent:
             raw = result["choices"][0]["message"]["content"].strip()
             if raw.startswith("```"):
                 raw = raw.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+            if not raw.startswith("{") and "{" in raw and "}" in raw:
+                raw = raw[raw.find("{"):raw.rfind("}") + 1]
             value = json.loads(raw)
             if isinstance(value, dict):
                 return value

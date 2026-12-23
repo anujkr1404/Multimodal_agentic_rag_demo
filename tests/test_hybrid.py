@@ -141,6 +141,7 @@ def test_nvidia_provider_sends_nemotron_lightning_and_parses_fenced_json(monkeyp
         payload = json.loads(request.data)
         assert payload["model"] == "nvidia/nemotron-3.5-lightning-30b-a3b"
         assert payload["reasoning_effort"] == "none"
+        assert payload["response_format"] == {"type": "json_object"}
         assert payload["stream"] is False
         assert payload["max_tokens"] == 650
         fenced = '```json\n{"answer": "Twelve dollars.", "sources": [1]}\n```'
