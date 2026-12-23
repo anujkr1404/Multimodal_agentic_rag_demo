@@ -61,13 +61,15 @@ class GroqAgent:
         if self.provider == "nvidia":
             url = NVIDIA_URL
             body_dict = {
-                "model": NVIDIA_MODEL, "temperature": 0.1, "stream": False,
-                "max_tokens": 650, "response_format": {"type": "json_object"},
+                "model": NVIDIA_MODEL, "temperature": 0.1, "stream": True,
+                "max_tokens": 1024, "reasoning_effort": "low",
                 "messages": [
                     {"role": "system", "content": instructions},
                     {"role": "user", "content": content},
                 ],
             }
+            headers = {"Authorization": f"Bearer {self.key}", "Accept": "text/event-stream",
+                       "Content-Type": "application/json", "User-Agent": "AgenticRagDemo/1.0"}
         else:
             url = GROQ_URL
             response_format = {"type": "json_object"} if image else {
@@ -86,16 +88,29 @@ class GroqAgent:
                     {"role": "user", "content": content},
                 ],
             }
+            headers = {"Authorization": f"Bearer {self.key}", "Content-Type": "application/json",
+                       "User-Agent": "AgenticRagDemo/1.0"}
         body = json.dumps(body_dict).encode()
-        request = Request(
-            url, data=body,
-            headers={"Authorization": f"Bearer {self.key}", "Content-Type": "application/json",
-                     "User-Agent": "AgenticRagDemo/1.0"},
-        )
+        request = Request(url, data=body, headers=headers)
         try:
-            with urlopen(request, timeout=15) as response:
-                result = json.loads(response.read(65_536))
-            raw = result["choices"][0]["message"]["content"].strip()
+            with urlopen(request, timeout=45 if self.provider == "nvidia" else 15) as response:
+                if self.provider == "nvidia":
+                    parts = []
+                    for line in response:
+                        text = line.decode("utf-8", "replace").strip()
+                        if not text.startswith("data: "):
+                            continue
+                        payload_str = text[6:].strip()
+                        if payload_str == "[DONE]":
+                            break
+                        chunk = json.loads(payload_str)
+                        delta = chunk["choices"][0].get("delta", {})
+                        if piece := delta.get("content"):
+                            parts.append(piece)
+                    raw = "".join(parts).strip()
+                else:
+                    result = json.loads(response.read(65_536))
+                    raw = result["choices"][0]["message"]["content"].strip()
             if raw.startswith("```"):
                 raw = raw.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
             value = json.loads(raw)

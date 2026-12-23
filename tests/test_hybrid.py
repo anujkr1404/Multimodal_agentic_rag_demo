@@ -140,10 +140,15 @@ def test_nvidia_provider_sends_inkling_2_small_and_parses_fenced_json(monkeypatc
         assert request.full_url == "https://integrate.api.nvidia.com/v1/chat/completions"
         payload = json.loads(request.data)
         assert payload["model"] == "thinkingmachines/inkling-2-small"
-        assert "reasoning_effort" not in payload
-        assert payload["max_tokens"] == 650
-        fenced = '```json\n{"answer": "Twelve dollars.", "sources": [1]}\n```'
-        return io.BytesIO(json.dumps({"choices": [{"message": {"content": fenced}}]}).encode())
+        assert payload["reasoning_effort"] == "low"
+        assert payload["stream"] is True
+        assert payload["max_tokens"] == 1024
+        sse = (
+            'data: {"choices":[{"delta":{"reasoning_content":"Thinking..."}}]}\n'
+            'data: {"choices":[{"delta":{"content":"```json\\n{\\"answer\\": \\"Twelve dollars.\\", \\"sources\\": [1]}\\n```"}}]}\n'
+            'data: [DONE]\n'
+        ).encode()
+        return io.BytesIO(sse)
 
     monkeypatch.setattr(groq_agent, "urlopen", respond)
     agent = GroqAgent("nvidia-test-key", RequestBudget(), provider="nvidia")
