@@ -8,7 +8,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 MODEL = "qwen/qwen3.8-27b"
-NVIDIA_MODEL = "thinkingmachines/inkling-2-small"
+NVIDIA_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 NVIDIA_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
 TOOLS = {"text", "structured"}
@@ -61,14 +61,14 @@ class GroqAgent:
         if self.provider == "nvidia":
             url = NVIDIA_URL
             body_dict = {
-                "model": NVIDIA_MODEL, "temperature": 0.1, "stream": True,
-                "max_tokens": 1024, "reasoning_effort": "low",
+                "model": NVIDIA_MODEL, "temperature": 0.1, "stream": False,
+                "max_tokens": 650, "reasoning_effort": "none",
                 "messages": [
                     {"role": "system", "content": instructions},
                     {"role": "user", "content": content},
                 ],
             }
-            headers = {"Authorization": f"Bearer {self.key}", "Accept": "text/event-stream",
+            headers = {"Authorization": f"Bearer {self.key}", "Accept": "application/json",
                        "Content-Type": "application/json", "User-Agent": "AgenticRagDemo/1.0"}
         else:
             url = GROQ_URL
@@ -93,24 +93,9 @@ class GroqAgent:
         body = json.dumps(body_dict).encode()
         request = Request(url, data=body, headers=headers)
         try:
-            with urlopen(request, timeout=45 if self.provider == "nvidia" else 15) as response:
-                if self.provider == "nvidia":
-                    parts = []
-                    for line in response:
-                        text = line.decode("utf-8", "replace").strip()
-                        if not text.startswith("data: "):
-                            continue
-                        payload_str = text[6:].strip()
-                        if payload_str == "[DONE]":
-                            break
-                        chunk = json.loads(payload_str)
-                        delta = chunk["choices"][0].get("delta", {})
-                        if piece := delta.get("content"):
-                            parts.append(piece)
-                    raw = "".join(parts).strip()
-                else:
-                    result = json.loads(response.read(65_536))
-                    raw = result["choices"][0]["message"]["content"].strip()
+            with urlopen(request, timeout=15) as response:
+                result = json.loads(response.read(65_536))
+            raw = result["choices"][0]["message"]["content"].strip()
             if raw.startswith("```"):
                 raw = raw.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
             value = json.loads(raw)

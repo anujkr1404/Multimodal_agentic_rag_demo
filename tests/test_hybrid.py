@@ -135,20 +135,16 @@ def test_cohere_encoder_embeds_and_falls_back_on_error(monkeypatch):
         encoder.documents(["Alpha"])
 
 
-def test_nvidia_provider_sends_inkling_2_small_and_parses_fenced_json(monkeypatch):
+def test_nvidia_provider_sends_nemotron_lightning_and_parses_fenced_json(monkeypatch):
     def respond(request, timeout):
         assert request.full_url == "https://integrate.api.nvidia.com/v1/chat/completions"
         payload = json.loads(request.data)
-        assert payload["model"] == "thinkingmachines/inkling-2-small"
-        assert payload["reasoning_effort"] == "low"
-        assert payload["stream"] is True
-        assert payload["max_tokens"] == 1024
-        sse = (
-            'data: {"choices":[{"delta":{"reasoning_content":"Thinking..."}}]}\n'
-            'data: {"choices":[{"delta":{"content":"```json\\n{\\"answer\\": \\"Twelve dollars.\\", \\"sources\\": [1]}\\n```"}}]}\n'
-            'data: [DONE]\n'
-        ).encode()
-        return io.BytesIO(sse)
+        assert payload["model"] == "nvidia/nemotron-3.5-lightning-30b-a3b"
+        assert payload["reasoning_effort"] == "none"
+        assert payload["stream"] is False
+        assert payload["max_tokens"] == 650
+        fenced = '```json\n{"answer": "Twelve dollars.", "sources": [1]}\n```'
+        return io.BytesIO(json.dumps({"choices": [{"message": {"content": fenced}}]}).encode())
 
     monkeypatch.setattr(groq_agent, "urlopen", respond)
     agent = GroqAgent("nvidia-test-key", RequestBudget(), provider="nvidia")
