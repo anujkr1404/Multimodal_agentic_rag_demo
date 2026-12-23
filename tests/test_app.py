@@ -201,3 +201,31 @@ def test_cohere_failure_falls_back_to_existing_retrieval(monkeypatch):
     app.chat_input[0].set_value("Seahorse").run()
     assert not app.exception
     assert app.session_state.history[-1][4] == "Seahorse inventory is seven units."
+
+
+def test_session_query_cache_reuses_successful_answer_and_resets_on_new_upload(monkeypatch):
+    calls = []
+
+    def plan(_, q, __):
+        calls.append(("plan", q))
+        return q, ["text"]
+
+    def answer(_, q, evidence):
+        calls.append(("answer", q))
+        return "Seahorse inventory is seven units.", [1]
+
+    monkeypatch.setenv("GROQ_API_KEY", "local-test-key")
+    monkeypatch.setattr(GroqAgent, "plan", plan)
+    monkeypatch.setattr(GroqAgent, "answer", answer)
+    app = new_app()
+    app.file_uploader[0].set_value(("notes.txt", b"Seahorse inventory: seven units.", "text/plain")).run()
+    app.chat_input[0].set_value("Seahorse").run()
+    assert len(calls) == 2
+    app.chat_input[0].set_value("  seahorse ").run()
+    assert len(calls) == 2
+    assert app.session_state.history[-1][3] == 0.0
+    assert app.session_state.history[-1][4] == "Seahorse inventory is seven units."
+
+    app.file_uploader[0].set_value(("notes2.txt", b"Seahorse inventory: nine units.", "text/plain")).run()
+    app.chat_input[0].set_value("Seahorse").run()
+    assert len(calls) == 4

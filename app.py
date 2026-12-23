@@ -75,7 +75,7 @@ def cohere_key():
 def reset(message=None):
     state.clear()
     state.update(session_id=uuid4().hex, deadline=monotonic() + SESSION_SECONDS,
-                 document=None, history=[], source=None, upload_key=None, upload_error=None,
+                 document=None, history=[], answer_cache={}, source=None, upload_key=None, upload_error=None,
                  notice=message, index=None, encoder=None, in_flight=False)
 
 
@@ -108,6 +108,13 @@ def ask(question):
         return
     session_id = state.session_id
     enforce_deadline()
+    visual_page = state.get(f"visual-page-{state.session_id}")
+    cache_key = (" ".join(question.split()).casefold(), visual_page)
+    cache = state.setdefault("answer_cache", {})
+    if cached := cache.get(cache_key):
+        turn = (question, cached[1], cached[2], 0.0, cached[4], cached[5], cached[6])
+        state.history = (state.history + [turn])[-10:]
+        return
     capacity, budget = runtime()
     if not capacity.acquire(timeout=2.0):
         state.notice = "Server is busy. Please try again in a moment."
@@ -117,7 +124,7 @@ def ask(question):
         started = perf_counter()
         with tracing_context(enabled=False):
             inputs = {"query": question, "document": state.document, "index": state.index,
-                      "visual_page": state.get(f"visual-page-{state.session_id}")}
+                      "visual_page": visual_page}
             if state.index.vectors is not None:
                 inputs["encoder"] = state.get("encoder") or shared_encoder()
             if nvidia:
@@ -132,6 +139,8 @@ def ask(question):
     if current(session_id):
         turn = (question, result["evidence"], result["trace"], elapsed,
                 result.get("answer"), result.get("notice"), result.get("rewritten"))
+        if result.get("answer"):
+            cache[cache_key] = turn
         state.history = (state.history + [turn])[-10:]
     enforce_deadline()
 
@@ -146,7 +155,7 @@ if state.notice:
 
 def load_and_index(name, data, upload_key):
     state.pop(f"visual-page-{state.session_id}", None)
-    state.update(document=None, index=None, encoder=None, history=[], source=None, upload_key=None, upload_error=None)
+    state.update(document=None, index=None, encoder=None, history=[], answer_cache={}, source=None, upload_key=None, upload_error=None)
     capacity = upload_capacity()
     if not capacity.acquire(blocking=False):
         st.warning("Upload capacity is full. Try again in a moment.")
@@ -179,7 +188,7 @@ def load_and_index(name, data, upload_key):
                         active_encoder = None
                         index = HybridIndex.build(document.evidence, tokens, None)
         if current(session):
-            state.update(document=document, index=index, encoder=active_encoder, history=[], source=None,
+            state.update(document=document, index=index, encoder=active_encoder, history=[], answer_cache={}, source=None,
                          upload_key=upload_key, upload_error=error)
     finally:
         capacity.release()
@@ -204,7 +213,7 @@ with st.sidebar:
         st.warning("New uploads are paused.")
     if uploaded is None and state.upload_key not in (None, "sample") and not paused:
         state.pop(f"visual-page-{state.session_id}", None)
-        state.update(document=None, index=None, encoder=None, history=[], source=None, upload_key=None, upload_error=None)
+        state.update(document=None, index=None, encoder=None, history=[], answer_cache={}, source=None, upload_key=None, upload_error=None)
     if uploaded is not None and not paused:
         data = uploaded.getvalue()
         upload_key = (uploaded.name, hashlib.sha256(data).digest())
@@ -254,7 +263,7 @@ with main:
             if st.button("Try sample PDF (Harbor Energy)", type="primary", icon=":material/play_arrow:"):
                 load_and_index(sample.name, sample.read_bytes(), "sample")
                 st.rerun()
-        elif not state.history and state.document.sample != "harbor-energy":
+        elif state.document.sample != "harbor-energy":
             st.caption("Ask about the text, or mention a page to ask about a figure.")
         if state.document and state.index.vectors is None:
             st.caption("Semantic search temporarily unavailable.")
@@ -288,7 +297,8 @@ with main:
                         embedder = ("Cohere (embed-english-v3.0)" if isinstance(state.get("encoder"), CohereEncoder)
                                     else "BGE Small" if state.index and state.index.vectors is not None
                                     else "BM25 only")
-                        st.caption(f"Embedder: {embedder}")
+                        cache_note = " · Cached (0 LLM calls)" if elapsed == 0 else ""
+                        st.caption(f"Embedder: {embedder}{cache_note}")
                         if rewritten:
                             st.text(f"AI search query: {rewritten}")
                         for step in trace:
