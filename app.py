@@ -23,7 +23,7 @@ PROMPTS = (
 )
 
 st.set_page_config(page_title="AGENTIC RAG DEMO | Document RAG", page_icon=":material/description:",
-                   layout="wide", initial_sidebar_state="collapsed")
+                   layout="wide", initial_sidebar_state="expanded")
 
 st.html(Path(__file__).with_name("ui.css"))
 
@@ -140,32 +140,19 @@ paused = os.environ.get("DEMO_PAUSE_UPLOADS") == "1"
 nvidia = nvidia_key()
 key = provider_key()
 cohere = cohere_key()
-with st.sidebar:
-    st.subheader("Session")
-    session_clock()
-    st.caption("Your chat and uploads are cleared when this session expires.")
-
-st.html("""
-<header class="desk-hero">
-  <h1>AGENTIC RAG DEMO</h1>
-  <p>Ask a question about your document and open the cited page to check the answer.</p>
-</header>
-""")
 if state.notice:
     st.toast(state.notice)
     state.notice = None
 
-with st.container(border=True, key="upload_panel"):
-    upload_column, actions = st.columns([2.4, 1], gap="medium", vertical_alignment="center")
-    with upload_column:
-        uploaded = st.file_uploader("Upload a document", type=["txt", "pdf"],
-                                    key=f"upload-{state.session_id}", disabled=paused)
-    with actions:
-        sample = SAMPLES / "harbor-energy.pdf"
-        st.download_button("Download sample PDF", sample.read_bytes(), sample.name,
-                           mime="application/pdf", icon=":material/download:", width="stretch")
-        st.button("Clear Chat & Files", icon=":material/delete_outline:", width="stretch",
-                  on_click=reset, args=("Chat and files cleared.",))
+with st.sidebar:
+    st.html('<div class="sidebar-brand"><span>AGENTIC RAG DEMO</span><small>Hybrid Document Assistant</small></div>')
+    uploaded = st.file_uploader("Upload a document", type=["txt", "pdf"],
+                                key=f"upload-{state.session_id}", disabled=paused)
+    sample = SAMPLES / "harbor-energy.pdf"
+    st.download_button("Download sample PDF", sample.read_bytes(), sample.name,
+                       mime="application/pdf", icon=":material/download:", width="stretch")
+    st.button("Clear Chat & Files", icon=":material/delete_outline:", width="stretch",
+              on_click=reset, args=("Chat and files cleared.",))
     st.caption("PDFs must have selectable text and at most 20 pages.")
     if nvidia or key or cohere:
         llm_name = "NVIDIA" if nvidia else "Groq" if key else None
@@ -221,9 +208,8 @@ with st.container(border=True, key="upload_panel"):
                 st.button("Retry upload")
     if state.upload_error:
         st.error(state.upload_error)
-
-if state.document and state.document.pages:
-    with st.expander("Choose a page for an image question"):
+    if state.document and state.document.pages:
+        st.divider()
         st.selectbox(
             "PDF page for visual questions",
             [None, *range(1, state.document.pages + 1)],
@@ -231,16 +217,26 @@ if state.document and state.document.pages:
             key=f"visual-page-{state.session_id}",
             help="Choose a page if the figure has no searchable caption.",
         )
+    st.divider()
+    session_clock()
+    st.caption("Your chat and uploads are cleared when this session expires.")
 
-main, side = st.columns([1.7, 1], gap="medium")
+doc_badge = f"Active: {state.document.name}" if state.document else "Upload a PDF or TXT in the sidebar to begin"
+st.html(f"""
+<header class="desk-hero">
+  <h1>AGENTIC RAG DEMO</h1>
+  <span>{doc_badge}</span>
+</header>
+""")
+
+main, side = st.columns([1.75, 1], gap="medium")
 
 with main:
     with st.container(border=True, key="chat_panel"):
-        st.subheader("Ask your document")
         if not nvidia and not key:
             st.caption("LLM API key is unavailable.")
         if not state.document:
-            st.caption("Upload a file above to start asking questions.")
+            st.info("Upload a PDF or TXT file in the left sidebar (or download the sample PDF) to start chatting.", icon=":material/upload_file:")
         elif not state.history and state.document.sample != "harbor-energy":
             st.caption("Ask about the text, or mention a page to ask about a figure.")
         if state.document and state.index.vectors is None:
@@ -251,7 +247,7 @@ with main:
                 for i, prompt in enumerate(PROMPTS):
                     if st.button(prompt, key=f"prompt-{i}", width="stretch"):
                         pending = prompt
-        thread = st.container(height=480, border=False)
+        thread = st.container(height=500, border=False)
         if question := st.chat_input("Ask anything about your document…", disabled=state.document is None,
                                      max_chars=500, key=f"chat-{state.session_id}"):
             pending = question
