@@ -245,20 +245,21 @@ with main:
             st.caption("Ask about the text, or mention a page to ask about a figure.")
         if state.document and state.index.vectors is None:
             st.caption("Semantic search temporarily unavailable.")
+        pending = None
         if state.document and state.document.sample == "harbor-energy":
-            with st.expander("Try a sample question"):
+            with st.expander("Try a sample question", expanded=not state.history):
                 for i, prompt in enumerate(PROMPTS):
                     if st.button(prompt, key=f"prompt-{i}", width="stretch"):
-                        ask(prompt)
-        thread = st.container()
-        if question := st.chat_input("Ask about the uploaded document", disabled=state.document is None,
+                        pending = prompt
+        thread = st.container(height=480, border=False)
+        if question := st.chat_input("Ask anything about your document…", disabled=state.document is None,
                                      max_chars=500, key=f"chat-{state.session_id}"):
-            ask(question)
+            pending = question
         with thread:
             for turn, (question, evidence, trace, elapsed, answer, _notice, rewritten) in enumerate(state.history):
                 with st.chat_message("user", avatar=":material/person:"):
                     st.text(question)
-                with st.chat_message("assistant", avatar=":material/description:"):
+                with st.chat_message("assistant", avatar=":material/auto_awesome:"):
                     if not answer:
                         st.text(LLM_UNAVAILABLE)
                         continue
@@ -291,6 +292,13 @@ with main:
                                             locator = "Page" if state.document.pages else "Passage"
                                             st.caption(f"{locator} {item.page} · {item.kind}")
                                             st.text(item.text[:130])
+            if pending:
+                with st.chat_message("user", avatar=":material/person:"):
+                    st.text(pending)
+                with st.chat_message("assistant", avatar=":material/auto_awesome:"):
+                    with st.spinner("Thinking…"):
+                        ask(pending)
+                st.rerun()
 
 with side:
     with st.container(border=True, key="source_panel"):
