@@ -303,7 +303,11 @@ def synthesize(state: Run) -> dict:
             evidence = evidence + [Evidence(page, "Image", f"Attached PDF page {page} image.")]
             trace = trace + [{"tool": "PDF page image", "sources": [page], "ms": 0, "rankings": {}}]
     if not greeting and not evidence and not image:
-        return {"answer": INSUFFICIENT_EVIDENCE, "evidence": [], "trace": trace}
+        title = next((item for item in state["document"].evidence if item.section == "Document title"), None)
+        overview = summary_evidence(state["document"])
+        evidence = ([title] if title else []) + overview[:5]
+        if not evidence:
+            return {"answer": INSUFFICIENT_EVIDENCE, "evidence": [], "trace": trace}
     try:
         if greeting:
             answer, sources = state["agent"].answer(question, [], greeting=True)

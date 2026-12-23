@@ -128,19 +128,20 @@ def test_many_short_lines_in_txt_fit_chunk_budget():
     assert 1 <= len(document.evidence) <= 10
 
 
-def test_empty_evidence_short_circuits_without_llm_answer_call(graph):
-    class GuardAgent:
+def test_zero_match_query_passes_document_overview_for_specific_answer(graph):
+    class OverviewAgent:
         def plan(self, question, has_structured):
             return question, ["text"]
 
-        def answer(self, *args, **kwargs):
-            pytest.fail("answer() should not be called when retrieval found no evidence and no image")
+        def answer(self, question, evidence, **kwargs):
+            assert evidence
+            return "No offshore wind turbines are mentioned in this document.", []
 
     sample = SAMPLES / f"{HARBOR}.pdf"
     result = graph.invoke({
         "query": "Who owns the harbor's offshore wind turbines?",
         "document": load_upload(sample.name, sample.read_bytes()),
-        "agent": GuardAgent(),
+        "agent": OverviewAgent(),
     })
-    assert result["answer"] == "I couldn’t find enough evidence in this document to answer that."
+    assert result["answer"] == "No offshore wind turbines are mentioned in this document."
     assert result["evidence"] == []

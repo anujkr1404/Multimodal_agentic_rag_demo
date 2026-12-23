@@ -30,7 +30,9 @@ def test_recruiter_walkthrough_and_reset(monkeypatch):
         "structured" if "chart" in question else "text",
     ]))
     monkeypatch.setattr(GroqAgent, "answer", lambda _, question, evidence, **kwargs: (
-        ("The table and chart both say 24 MWh.", [1, 2]) if evidence else (INSUFFICIENT_EVIDENCE, [])
+        ("No offshore wind turbines are mentioned in this document.", [])
+        if "offshore wind" in question
+        else ("The table and chart both say 24 MWh.", [1, 2])
     ))
     app = new_app()
     sample = SAMPLES / "harbor-energy.pdf"
@@ -46,7 +48,7 @@ def test_recruiter_walkthrough_and_reset(monkeypatch):
     assert app.session_state.source.page == 3
     button(app, "Who owns the harbor's offshore wind turbines?").click().run()
     assert not app.session_state.history[-1][1]
-    assert app.session_state.history[-1][4] == INSUFFICIENT_EVIDENCE
+    assert app.session_state.history[-1][4] == "No offshore wind turbines are mentioned in this document."
     old_session = app.session_state.session_id
     button(app, "Clear Chat & Files").click().run()
     assert not app.exception
