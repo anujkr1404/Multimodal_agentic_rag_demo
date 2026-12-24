@@ -25,6 +25,8 @@ def test_resume_inventory_includes_items_beyond_top_five(question, section):
         def answer(self, question, evidence, **kwargs):
             assert evidence == list(expected)
             assert 'List every explicitly stated item' in question
+            if section == 'Work Experience':
+                assert 'employment history only' in question
             return 'All eight entries.', list(range(1, 9))
 
     result = build_graph().invoke({'query': question, 'document': doc,

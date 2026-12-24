@@ -338,7 +338,10 @@ def synthesize(state: Run) -> dict:
             characters += len(item.text)
         evidence = selected
         incomplete = len(selected) < len(candidates)
-        question += ("\nList every explicitly stated item in the supplied evidence, removing overlap duplicates. "
+        scope = {"project": "projects only", "experience": "employment history only (roles, employers, stated dates and duties)",
+                 "skill": "skills only"}[section]
+        question += (f"\nList every explicitly stated item relevant to {scope}, removing overlap duplicates. "
+                     "Exclude unrelated sections even when they occur in the same excerpt. "
                      "Keep project work separate from employment and do not infer dates or years of experience.")
         if incomplete:
             question += " Context is partial: explicitly say this is a partial list, not a complete document inventory."
