@@ -52,7 +52,7 @@ class GroqAgent:
         self.budget = budget
         self.provider = provider
 
-    def complete(self, instructions, payload, image=None, *, fields):
+    def complete(self, instructions, payload, image=None, *, fields, max_tokens=650):
         self.budget.take()
         content = json.dumps(payload, ensure_ascii=False)
         if image:
@@ -64,7 +64,7 @@ class GroqAgent:
             url = NVIDIA_URL
             body_dict = {
                 "model": NVIDIA_MODEL, "temperature": 0.0, "stream": False,
-                "max_tokens": 650, "reasoning_effort": "none",
+                "max_tokens": max_tokens, "reasoning_effort": "none",
                 "response_format": {"type": "json_object"},
                 "messages": [
                     {"role": "system", "content": instructions},
@@ -85,7 +85,7 @@ class GroqAgent:
             }
             body_dict = {
                 "model": MODEL, "temperature": 0.0, "reasoning_effort": "none", "stream": False,
-                "max_completion_tokens": 650, "response_format": response_format,
+                "max_completion_tokens": max_tokens, "response_format": response_format,
                 "messages": [
                     {"role": "system", "content": instructions},
                     {"role": "user", "content": content},
@@ -147,6 +147,7 @@ class GroqAgent:
         return query, queries, list(dict.fromkeys(tools))
 
     def answer(self, question, evidence, image=None, *, greeting=False):
+        inventory = "List every explicitly stated item" in question
         instructions = (
             'Answer strictly and only from the provided excerpts and attached PDF page, if present. '
             'Never use outside knowledge or memory about famous papers, people, or facts. '
@@ -156,18 +157,22 @@ class GroqAgent:
             'names) is not literally written in the supplied excerpts, state clearly and specifically '
             'what is not mentioned in the provided excerpts and return an empty sources list. '
             'Cite the evidence ID for the attached page when using information visible in it. '
-            'Do not invent citations. Keep the answer concise and under 1,200 characters.'
+            'Do not invent citations. '
         )
+        instructions += ('List all supplied items concisely, under 6,000 characters. '
+                         if inventory else 'Keep the answer concise and under 1,200 characters. ')
         if greeting:
             instructions = ('Reply to the greeting briefly and invite a question about the uploaded document. '
                             'Return JSON with plain text "answer" and an empty "sources" list. '
                             'Do not make claims about the document.')
         payload = {"question": question, "evidence": [
-            {"id": i, "text": item.text} for i, item in enumerate(evidence, 1)
+            {"id": i, "text": item.text, "section": item.section, "page": item.page,
+             "kind": item.kind} for i, item in enumerate(evidence, 1)
         ]}
-        result = self.complete(instructions, payload, image, fields=ANSWER_FIELDS)
+        result = self.complete(instructions, payload, image, fields=ANSWER_FIELDS,
+                               max_tokens=2200 if inventory else 650)
         answer, sources = result.get("answer"), result.get("sources")
-        if (not isinstance(answer, str) or len(answer) > 1500 or not isinstance(sources, list)
+        if (not isinstance(answer, str) or len(answer) > (6500 if inventory else 1500) or not isinstance(sources, list)
                 or any(type(i) is not int or not 1 <= i <= len(evidence) for i in sources)
                 or not answer.strip()):
             raise GroqUnavailable("AI returned an invalid citation.")

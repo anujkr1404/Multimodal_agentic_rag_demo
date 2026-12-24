@@ -115,6 +115,21 @@ def is_skills_overview(question: str) -> bool:
     }
 
 
+def resume_section(question: str) -> str | None:
+    """Identify broad resume requests without treating a specific project query as a list."""
+    words = tokens(question)
+    categories = {"project": "project", "experience": "experience", "experince": "experience",
+                  "skill": "skill"}
+    subjects = words & categories.keys()
+    modifiers = {"list", "name", "all", "every", "each", "describe", "summarize", "summary",
+                 "detail", "work", "professional", "technical", "personal", "academic",
+                 "candidate", "resume", "cv", "pdf", "doc", "his", "her", "their", "my",
+                 "mentioned", "listed", "present", "include", "including", "provide", "extract"}
+    if len(subjects) == 1 and words <= modifiers | categories.keys():
+        return categories[next(iter(subjects))]
+    return None
+
+
 def is_summary_question(question: str) -> bool:
     terms = tokens(question)
     if terms <= {"doc", "pdf", "paper", "article", "file", "describe"} and re.search(
@@ -225,7 +240,8 @@ def retrieve(state: Run, structured: bool) -> dict:
         if structured and requested and item.kind not in requested:
             continue
         eligible.append(index)
-    query_texts = state.get("queries") or [state.get("rewritten", state["query"])]
+    query_texts = list(dict.fromkeys([state["query"], *(state.get("queries") or
+                                      [state.get("rewritten", state["query"])] )]))[:4]
     query_specs = []
     for text in query_texts:
         q_tokens = tokens(text) - STRUCTURED
@@ -308,6 +324,27 @@ def synthesize(state: Run) -> dict:
     evidence = state["evidence"]
     trace = state["trace"]
     question = state["query"]
+    if section := resume_section(question):
+        # Ranking alone cannot guarantee coverage for "all projects" or work history.
+        section_items = [item for item in state["document"].evidence
+                         if section in tokens(item.section or "")]
+        candidates = list(dict.fromkeys(section_items or list(state["document"].evidence)))
+        selected = []
+        characters = 0
+        for item in candidates:
+            if len(selected) >= 24 or characters + len(item.text) > 19_200:
+                break
+            selected.append(item)
+            characters += len(item.text)
+        evidence = selected
+        incomplete = len(selected) < len(candidates)
+        question += ("\nList every explicitly stated item in the supplied evidence, removing overlap duplicates. "
+                     "Keep project work separate from employment and do not infer dates or years of experience.")
+        if incomplete:
+            question += " Context is partial: explicitly say this is a partial list, not a complete document inventory."
+        trace = trace + [{"tool": "Resume section coverage" + (" (partial)" if incomplete else ""),
+                          "sources": list(dict.fromkeys(item.page for item in evidence)),
+                          "ms": 0, "rankings": {}}]
     greeting = is_greeting(question)
     if is_summary_question(question):
         question = "Summarize the main subject and findings in the supplied document excerpts. Cite the supporting evidence."

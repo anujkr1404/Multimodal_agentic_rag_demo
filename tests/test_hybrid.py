@@ -61,9 +61,11 @@ def test_groq_receives_every_selected_chunk_without_truncation(monkeypatch):
     agent = GroqAgent("local-test-key", RequestBudget())
     selected = [Evidence(1, "Text", "a" * 799 + "X"), Evidence(2, "Text", "b" * 799 + "Y")]
 
-    def complete(_, payload, image=None, *, fields):
+    def complete(_, payload, image=None, *, fields, max_tokens):
+        assert max_tokens == 650
         assert payload["evidence"] == [
-            {"id": 1, "text": selected[0].text}, {"id": 2, "text": selected[1].text},
+            {"id": 1, "text": selected[0].text, "page": 1, "section": None, "kind": "Text"},
+            {"id": 2, "text": selected[1].text, "page": 2, "section": None, "kind": "Text"},
         ]
         return {"answer": "Both sources support the answer.", "sources": [1, 2]}
 
